@@ -83,6 +83,7 @@ final class MyDevicesBridge {
     private volatile boolean configHookReady;
     private volatile boolean observerHookReady;
     private volatile boolean queryHookReady;
+    private boolean legacyMyDevices;
 
     private volatile MyDevicesCardCodec.CardSnapshot latestSnapshot;
     private volatile File customIconFile;
@@ -122,6 +123,8 @@ final class MyDevicesBridge {
     }
 
     private void installEarlyHooksSync() {
+        legacyMyDevices = hasLegacyMyDevicesContract();
+        if (legacyMyDevices) ProbeLog.info("MYDEVICES_LEGACY_15_CONTRACT_READY");
         supportHookReady = installSupportHooks();
         configHookReady = installConfigHooks();
         observerHookReady = installObserverHooks();
@@ -159,12 +162,13 @@ final class MyDevicesBridge {
                 } catch (Throwable ignored) {}
             }
         } else {
-            ProbeLog.info("MYDEVICES_SYMBOLS_RESOLVED source=MY_DEVICES resolver=FAST_PATH");
+            ProbeLog.info("MYDEVICES_SYMBOLS_RESOLVED source=MY_DEVICES resolver="
+                    + (legacyMyDevices ? "LEGACY_15" : "FAST_PATH"));
         }
 
         controlCenter = new MyDevicesControlCenter(module, this.app, loader, earlyRemotePrefs, worker,
                 this::isCardEnabled, () -> { var snap=latestSnapshot; return snap!=null&&snap.valid()?snap.deviceId():null; }, this::pushObserverStateLocked);
-        controlCenter.install(sources);
+        if (!legacyMyDevices) controlCenter.install(sources);
         registerSyncReceiver();
         hostSettings.onMyDevicesCardChanged(enabled -> worker.execute(() -> {
             if (!active) return;
@@ -221,6 +225,7 @@ final class MyDevicesBridge {
      * watch. Only its activity event must instead target the existing :cards host panel.
      */
     private void installControlCenterRoute() {
+        if (legacyMyDevices) return; // Native control-center ABI not yet ported.
         try {
             Class<?> device = loadClass(IDEVICE_CLASS);
             Method getId = HostContract.instance(device, "getMyDeviceId", String.class);
@@ -284,6 +289,43 @@ final class MyDevicesBridge {
         return false;
     }
 
+    /** Exact ColorOS 15.22.20 method shapes, confirmed from its classes2.dex.
+     * Prefer the named modern ABI; do not guess obfuscated names on other hosts.
+     */
+    private boolean hasLegacyMyDevicesContract() {
+        try {
+            Class<?> config = loadClass(CONFIGURATION_MGR);
+            try {
+                config.getDeclaredMethod("getAppConfigurations");
+                return false;
+            } catch (NoSuchMethodException expected) { }
+            Class<?> support = loadClass(DEVICE_APP_CONFIG_MGR);
+            Class<?> agent = loadClass(APP_AGENT_MGR);
+            Class<?> observer = loadClass("aa.a01");
+            Class<?> query = loadClass("aa.o60");
+            Class<?> scanner = loadClass(DEVICE_APP_SCANNER);
+            Field configs = config.getDeclaredField("d");
+            if (!observer.isInterface() || Modifier.isStatic(configs.getModifiers())
+                    || !Map.class.isAssignableFrom(configs.getType())) return false;
+            HostContract.declaredInstance(config, "w", List.class);
+            HostContract.declaredInstance(config, "I", loadClass(DEVICE_APP_CONFIG_CLASS), String.class);
+            HostContract.declaredInstance(config, "L", void.class);
+            HostContract.declaredInstance(support, "c", boolean.class, String.class);
+            HostContract.declaredInstance(support, "a", loadClass(DEVICE_APP_CLASS), String.class);
+            HostContract.instance(observer, "b", void.class, String.class);
+            HostContract.instance(observer, "c", void.class, String.class);
+            HostContract.instance(observer, "a", void.class, String.class, boolean.class, String.class);
+            HostContract.declaredInstance(agent, "f", void.class, String.class, observer);
+            HostContract.declaredInstance(agent, "g", void.class, String.class);
+            HostContract.declaredInstance(scanner, "E", query);
+            HostContract.declaredInstance(query, "a", List.class, String.class);
+            return true;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
+            ProbeLog.failure("MYDEVICES_CARD_DEGRADED stage=legacy_abi", unavailable);
+            return false;
+        }
+    }
+
     private boolean installSupportHooks() {
         try {
             Class<?> mgrCls = loadClass(DEVICE_APP_CONFIG_MGR);
@@ -324,7 +366,7 @@ final class MyDevicesBridge {
             }
 
             try {
-                Method isSupport = mgrCls.getDeclaredMethod("isSupport", String.class);
+                Method isSupport = mgrCls.getDeclaredMethod(legacyMyDevices ? "c" : "isSupport", String.class);
                 hook("mydevices.is.support", isSupport, chain -> {
                     if (active && isCardEnabled() && VIRTUAL_PKG.equals(chain.getArg(0))) {
                         return Boolean.TRUE;
@@ -335,7 +377,7 @@ final class MyDevicesBridge {
             } catch (NoSuchMethodException ignored) {}
 
             try {
-                Method getDeviceApp = mgrCls.getDeclaredMethod("getDeviceApp", String.class);
+                Method getDeviceApp = mgrCls.getDeclaredMethod(legacyMyDevices ? "a" : "getDeviceApp", String.class);
                 hook("mydevices.get.device.app", getDeviceApp, chain -> {
                     if (active && isCardEnabled() && VIRTUAL_PKG.equals(chain.getArg(0))) {
                         return virtualDeviceApp;
@@ -368,10 +410,11 @@ final class MyDevicesBridge {
                     VIRTUAL_PKG, (long) BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME,
                     cardCfg, -1, MyDevicesCardCodec.VIRTUAL_AUTHORITY, MyDevicesCardCodec.VIRTUAL_TABLE);
 
-            configManagerMapField = findMapField(cfgMgrCls);
+            configManagerMapField = legacyMyDevices ? cfgMgrCls.getDeclaredField("d") : findMapField(cfgMgrCls);
+            if (configManagerMapField != null) configManagerMapField.setAccessible(true);
 
             Method getPkg = appCfgCls.getMethod("getPackageName");
-            Method getConfigs = cfgMgrCls.getDeclaredMethod("getAppConfigurations");
+            Method getConfigs = cfgMgrCls.getDeclaredMethod(legacyMyDevices ? "w" : "getAppConfigurations");
             hook("mydevices.app.configs", getConfigs, chain -> {
                 capturedConfigManager = chain.getThisObject();
                 Object result = chain.proceed();
@@ -389,7 +432,7 @@ final class MyDevicesBridge {
             });
 
             try {
-                Method getOrParse = cfgMgrCls.getDeclaredMethod("getOrParseCardXmlConfig", String.class);
+                Method getOrParse = cfgMgrCls.getDeclaredMethod(legacyMyDevices ? "I" : "getOrParseCardXmlConfig", String.class);
                 hook("mydevices.app.config.pkg", getOrParse, chain -> {
                     capturedConfigManager = chain.getThisObject();
                     if (active && isCardEnabled() && VIRTUAL_PKG.equals(chain.getArg(0))) {
@@ -400,7 +443,7 @@ final class MyDevicesBridge {
             } catch (NoSuchMethodException ignored) {}
 
             try {
-                Method queryAppConfig = cfgMgrCls.getDeclaredMethod("queryAppConfig");
+                Method queryAppConfig = cfgMgrCls.getDeclaredMethod(legacyMyDevices ? "L" : "queryAppConfig");
                 hook("mydevices.app.config.query", queryAppConfig, chain -> {
                     Object mgr = chain.getThisObject();
                     capturedConfigManager = mgr;
@@ -425,12 +468,12 @@ final class MyDevicesBridge {
     private boolean installObserverHooks() {
         try {
             Class<?> agentCls = loadClass(APP_AGENT_MGR);
-            Class<?> obsCls = loadClass(DEVICE_APP_OBSERVER_CLASS);
-            observerOnAdd = obsCls.getMethod("onDeviceAdd", String.class);
-            observerOnUpdated = obsCls.getMethod("onDeviceUpdated", String.class);
-            observerOnRemoved = obsCls.getMethod("onDeviceRemoved", String.class, boolean.class, String.class);
+            Class<?> obsCls = loadClass(legacyMyDevices ? "aa.a01" : DEVICE_APP_OBSERVER_CLASS);
+            observerOnAdd = obsCls.getMethod(legacyMyDevices ? "b" : "onDeviceAdd", String.class);
+            observerOnUpdated = obsCls.getMethod(legacyMyDevices ? "c" : "onDeviceUpdated", String.class);
+            observerOnRemoved = obsCls.getMethod(legacyMyDevices ? "a" : "onDeviceRemoved", String.class, boolean.class, String.class);
 
-            Method addObs = agentCls.getDeclaredMethod("addDeviceObserver", String.class, obsCls);
+            Method addObs = agentCls.getDeclaredMethod(legacyMyDevices ? "f" : "addDeviceObserver", String.class, obsCls);
             hook("mydevices.observer.add", addObs, chain -> {
                 Object res = chain.proceed();
                 if (active && VIRTUAL_PKG.equals(chain.getArg(0)) && chain.getArg(1) != null) {
@@ -448,7 +491,7 @@ final class MyDevicesBridge {
             });
 
             try {
-                Method removeObs = agentCls.getDeclaredMethod("removeDeviceObserver", String.class);
+                Method removeObs = agentCls.getDeclaredMethod(legacyMyDevices ? "g" : "removeDeviceObserver", String.class);
                 hook("mydevices.observer.remove", removeObs, chain -> {
                     if (active && VIRTUAL_PKG.equals(chain.getArg(0))) {
                         capturedObserver = null;
@@ -466,6 +509,7 @@ final class MyDevicesBridge {
 
     private Class<?> resolveProviderQueryByReflection() {
         try {
+            if (legacyMyDevices) return loadClass("aa.o60");
             Class<?> scannerCls = loadClass(DEVICE_APP_SCANNER);
             for (Method m : scannerCls.getDeclaredMethods()) {
                 Class<?> ret = m.getReturnType();
@@ -486,8 +530,9 @@ final class MyDevicesBridge {
 
     private boolean installProviderQueryHooks(Class<?> queryCls) {
         try {
-            Method queryAll = queryCls.getDeclaredMethod("queryAllDevices", String.class);
-            Method queryById = queryCls.getDeclaredMethod("queryDeviceById", String.class, String.class);
+            Method queryAll = queryCls.getDeclaredMethod(legacyMyDevices ? "a" : "queryAllDevices", String.class);
+            Method queryById = legacyMyDevices ? null
+                    : queryCls.getDeclaredMethod("queryDeviceById", String.class, String.class);
             hook("mydevices.provider.all", queryAll, chain -> {
                 Object rawUri = chain.getArg(0);
                 if (active && isVirtualUri(rawUri)) {
@@ -502,7 +547,8 @@ final class MyDevicesBridge {
                 }
                 return chain.proceed();
             });
-            hook("mydevices.provider.byid", queryById, chain -> {
+            // 15.22.20 filters IDs in DeviceAppScannerImpl.A after querying the whole list.
+            if (queryById != null) hook("mydevices.provider.byid", queryById, chain -> {
                 Object rawUri = chain.getArg(0);
                 if (active && isVirtualUri(rawUri)) {
                     if (!isCardEnabled()) return "";
@@ -526,6 +572,7 @@ final class MyDevicesBridge {
     }
 
     private void installPluginLookupHook() {
+        if (legacyMyDevices) return; // No getPluginLookupPackage in this ABI.
         try {
             Class<?> ktCls = loadClass(DEVICE_INFO_KT_CLASS);
             Class<?> iDeviceCls = loadClass(IDEVICE_CLASS);
@@ -544,12 +591,11 @@ final class MyDevicesBridge {
     private void installIconConverterHooks() {
         try {
             Class<?> converterCls = loadClass(DEVICE_ICON_CONVERTER_CLASS);
-            Class<?> iDeviceCls = loadClass(IDEVICE_CLASS);
-            Method getPkg = iDeviceCls.getMethod("getPackageName");
-            Method getId = iDeviceCls.getMethod("getId");
+            Class<?> iDeviceCls = loadClass(legacyMyDevices ? "aa.xz0" : IDEVICE_CLASS);
+            Method getId = HostContract.instance(iDeviceCls, legacyMyDevices ? "getDeviceId" : "getId", String.class);
 
             try {
-                Method getIconFile = converterCls.getDeclaredMethod("getIconFileByRawUri", iDeviceCls);
+                Method getIconFile = HostContract.declaredInstance(converterCls, legacyMyDevices ? "e" : "getIconFileByRawUri", File.class, iDeviceCls);
                 hook("mydevices.icon.file", getIconFile, chain -> {
                     File icon = currentCustomIconFile();
                     if (active && isCardEnabled() && icon != null
@@ -561,7 +607,7 @@ final class MyDevicesBridge {
             } catch (NoSuchMethodException ignored) {}
 
             try {
-                Method convertUri = converterCls.getDeclaredMethod("convertIconUri", iDeviceCls);
+                Method convertUri = HostContract.declaredInstance(converterCls, legacyMyDevices ? "c" : "convertIconUri", String.class, iDeviceCls);
                 hook("mydevices.icon.uri", convertUri, chain -> {
                     File icon = currentCustomIconFile();
                     if (active && isCardEnabled() && icon != null
@@ -573,7 +619,7 @@ final class MyDevicesBridge {
             } catch (NoSuchMethodException ignored) {}
 
             try {
-                Method getBitmap = converterCls.getDeclaredMethod("getDeviceBitmapIcon", iDeviceCls, int.class);
+                Method getBitmap = HostContract.declaredInstance(converterCls, legacyMyDevices ? "d" : "getDeviceBitmapIcon", Bitmap.class, iDeviceCls, int.class);
                 hook("mydevices.icon.bitmap", getBitmap, chain -> {
                     File icon = currentCustomIconFile();
                     if (active && isCardEnabled() && icon != null
@@ -891,7 +937,7 @@ final class MyDevicesBridge {
 
     private static boolean isVirtualUri(Object rawUri) {
         if (!(rawUri instanceof String uri)) return false;
-        return uri.contains(MyDevicesCardCodec.VIRTUAL_AUTHORITY);
+        return MyDevicesCardCodec.isVirtualProvider(uri);
     }
 
     private static Object safeInvoke(Method m, Object target) {

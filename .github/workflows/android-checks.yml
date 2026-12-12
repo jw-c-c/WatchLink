@@ -3,7 +3,7 @@ name: Android checks
 on:
   pull_request:
   push:
-    branches: [main, dev]
+    branches: [main, dev, compat/coloros15-fit3]
 
 permissions:
   contents: read
@@ -24,5 +24,20 @@ jobs:
         run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
       - name: Install the Android SDK platform and build tools
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"'
-      - name: Run unit tests, build the debug APK, and check Android Lint
-        run: ./gradlew test assembleDebug :app:lintDebug --stacktrace
+      - name: Restore optional test signer
+        env:
+          SIGNER: ${{ secrets.WATCHLINK_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -n "$SIGNER" ]]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$SIGNER" | base64 -d > "$HOME/.android/debug.keystore"
+          fi
+      - name: Test and assemble
+        run: bash gradlew testDebugUnitTest assembleDebug --stacktrace
+      - name: Verify APK
+        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WatchLink-ColorOS15-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

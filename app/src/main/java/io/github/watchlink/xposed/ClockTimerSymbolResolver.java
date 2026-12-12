@@ -37,7 +37,7 @@ final class ClockTimerSymbolResolver {
     record Symbols(String show, String stop, boolean restart) {}
 
     static Symbols resolve(ApkSymbolCache cache, String[] sources) {
-        String fingerprint = ApkSymbolCache.fingerprint("timer-v2", sources);
+        String fingerprint = ApkSymbolCache.fingerprint("timer-v3", sources);
         Map<String, String> saved = cache.read(fingerprint);
         if (saved.containsKey("show")) return new Symbols(saved.get("show"), saved.getOrDefault("stop", ""),
                 Boolean.parseBoolean(saved.get("restart")));
@@ -77,6 +77,7 @@ final class ClockTimerSymbolResolver {
             if (method.getParameterTypes().equals(List.of(CONTEXT, "Z")) && "V".equals(method.getReturnType())
                     && AccessFlags.STATIC.isSet(method.getAccessFlags()) && alertCloseContract(refs)) alertClosers.add(method.getName());
         }
+        if (legacyAlert(view)) return new Symbols("r", "", false);
         String alertClose = unique(alertClosers);
         Set<String> stops = new HashSet<>();
         if (!alertClose.isEmpty()) {
@@ -87,6 +88,33 @@ final class ClockTimerSymbolResolver {
         ClassDef receiver = types.get(desc(RECEIVER)), full = types.get(desc(FULL));
         boolean restart = receiver != null && full != null && hasRestartContract(receiver, full);
         return new Symbols(unique(shows), unique(stops), restart);
+    }
+
+    // 15.10.20 passes only timer_index. The service starts playback through u().
+    private static boolean legacyAlert(ClassDef view) {
+        String owner = desc(VIEW) + "->";
+        String signature = "(" + CONTEXT + INTENT + ")V";
+        boolean command = false, show = false, playback = false;
+        for (Method method : view.getMethods()) {
+            if (AccessFlags.STATIC.isSet(method.getAccessFlags())) continue;
+            Set<String> refs = references(method);
+            if (method.getName().equals("onStartCommand")
+                    && method.getParameterTypes().equals(List.of(INTENT, "I", "I"))
+                    && method.getReturnType().equals("I")) {
+                command = refs.containsAll(List.of("start_timer_action", "stop_timer_action",
+                        owner + "r" + signature));
+            }
+            if (!method.getParameterTypes().equals(SHOW_PARAMS) || !"V".equals(method.getReturnType())) continue;
+            if ("r".equals(method.getName())) {
+                show = refs.containsAll(List.of("timer_index", owner + "u" + signature))
+                        && !refs.contains("timer_first_start_time");
+            }
+            if ("u".equals(method.getName())) {
+                playback = refs.containsAll(List.of(desc(KLAXON),
+                        CONTEXT + "->startService(" + INTENT + ")Landroid/content/ComponentName;"));
+            }
+        }
+        return command && show && playback;
     }
 
     // Follow the success branch of Clock's (Intent)Z validation. Stop at a control-flow boundary.

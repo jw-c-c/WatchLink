@@ -20,6 +20,16 @@ import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
 public class ClockTimerSymbolResolverTest {
+    @Test public void legacyTimerOnlySupportsOneWayAlerts() {
+        String apk = System.getenv("WATCHLINK_CLOCK15_APK");
+        assumeTrue(apk != null);
+        var symbols = ClockTimerSymbolResolver.scan(apk);
+        assertNotNull(symbols);
+        assertEquals("r", symbols.show());
+        assertEquals("", symbols.stop());
+        assertFalse(symbols.restart());
+    }
+
     @Test public void resolvesGuardedDisplayStopAndRestartFromClockApk() {
         String apk = "/tmp/watchlink-apks/clock.apk";
         assumeTrue(Files.isRegularFile(Path.of(apk)));

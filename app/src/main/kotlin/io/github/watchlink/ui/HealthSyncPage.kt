@@ -50,7 +50,6 @@ private fun HealthSyncContent(
     val deviceEnabled = checked(HealthSyncConfig.DEVICE)
     val nativePanelEnabled = checked(HealthSyncConfig.NATIVE_PANEL)
     val myDevicesCardEnabled = scope?.remoteMyDevicesCardEnabled() == true
-    val cloudEnabled = checked(HealthSyncConfig.CLOUD)
 
     val needsScope = (masterEnabled || deviceEnabled || nativePanelEnabled) && ohealthInstalled &&
         scope?.frameworkConnected() == true && !ohealthGranted
@@ -112,8 +111,8 @@ private fun HealthSyncContent(
         !ohealthInstalled -> "未检测到 OPPO 健康"
         !remoteReady -> "请先在 LSPosed 启用模块并勾选宿主"
         masterEnabled && needsScope -> "需授权「OPPO 健康」作用域"
-        masterEnabled -> "同步全部数据，每 15 分钟补查。OPPO 手机计步已停用，手机测量入口已隐藏"
-        else -> "导入全部健康数据和历史记录，同时停用 OPPO 手机计步并隐藏手机测量入口"
+        masterEnabled -> "仅手动导入活动、心率和睡眠，保留手机计步。目标版本尚待真机验证"
+        else -> "默认关闭。仅在手动同步时导入本机，保留手机计步"
     }
 
     val (syncHeadline, syncDetail) = parseSyncStatus(lastSyncRaw)
@@ -124,23 +123,15 @@ private fun HealthSyncContent(
     ) {
         BasicComponent(
             title = "待测试功能（不稳定）",
-            summary = "同步活动、心率、血氧、压力、睡眠、HRV、运动轨迹、体重体脂、温度和心电图。自动补齐可用历史，关闭后保留已导入数据。睡眠评分由 OPPO 健康计算。",
+            summary = "仅手动导入活动、心率与睡眠历史。关闭后保留已导入数据。",
         )
         Card(Modifier.fillMaxWidth()) {
             SwitchRow(
-                title = "同步全部数据并停用手机计步",
+                title = "允许手动同步（实验性）",
                 summary = masterSummary,
                 checked = masterEnabled,
                 enabled = canToggleMaster,
                 onCheckedChange = { saveToggle(HealthSyncConfig.ENABLED, it) },
-            )
-            HorizontalDivider()
-            SwitchRow(
-                title = "允许同步到 OPPO 云",
-                summary = "仅影响新导入的数据。关闭后仅在本机保存，重新开启不会补传已受保护的记录。",
-                checked = cloudEnabled,
-                enabled = canEdit,
-                onCheckedChange = { saveToggle(HealthSyncConfig.CLOUD, it) },
             )
             ExpandableSection(visible = saveNotice != null) {
                 saveNotice?.let { err ->

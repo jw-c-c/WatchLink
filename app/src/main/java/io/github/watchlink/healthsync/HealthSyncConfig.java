@@ -7,7 +7,7 @@ public final class HealthSyncConfig {
     public static final String HUAWEI = "com.huawei.health";
     public static final String OHEALTH = "com.heytap.health";
     // Legacy per-metric opt-ins must not silently authorize a complete history import.
-    public static final String ENABLED = "health_sync_all_enabled";
+    public static final String ENABLED = "watchlink_local_manual_v1";
     public static final String GRANT = "health_sync_grant";
     public static final boolean CLOUD_DEFAULT = false;
     public static final String ACTIVITY = "health_sync_activity";
@@ -37,7 +37,10 @@ public final class HealthSyncConfig {
     public static boolean option(android.content.SharedPreferences settings, String key, boolean fallback) {
         if (settings == null) return false;
         // Card and detail routes still use metric identifiers, never legacy preference values.
-        return METRICS.contains(key) ? settings.getBoolean(ENABLED, false) : settings.getBoolean(key, fallback);
+        if (CLOUD.equals(key)) return false;
+        if (!METRICS.contains(key)) return settings.getBoolean(key, fallback);
+        return (ACTIVITY.equals(key) || HEART.equals(key) || SLEEP.equals(key))
+                && settings.getBoolean(ENABLED, false);
     }
 
     public static boolean installed(android.content.Context context) {
@@ -48,7 +51,9 @@ public final class HealthSyncConfig {
         return installed(context) ? mask(prefs) : 0;
     }
     public static int mask(android.content.SharedPreferences prefs) {
-        return option(prefs, ENABLED, false) ? ALL : 0;
+        return option(prefs, ENABLED, false)
+                ? (1 << SyncRecord.ACTIVITY) | (1 << SyncRecord.HEART) | (1 << SyncRecord.SLEEP)
+                : 0;
     }
 
     public static void requireEnabled(android.content.SharedPreferences prefs, int requested) {

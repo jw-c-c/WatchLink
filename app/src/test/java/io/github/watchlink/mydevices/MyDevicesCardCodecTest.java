@@ -42,4 +42,10 @@ public class MyDevicesCardCodecTest {
         assertEquals(WatchLinkPrefs.TAP_TARGET_HEALTH, WatchLinkPrefs.normalizeTapTarget(""));
         assertEquals(WatchLinkPrefs.TAP_TARGET_HEALTH, WatchLinkPrefs.normalizeTapTarget(null));
     }
+
+    @org.junit.Test public void acceptsOnlyOwnProvider() {
+        org.junit.Assert.assertTrue(MyDevicesCardCodec.isVirtualProvider(MyDevicesCardCodec.VIRTUAL_URI));
+        org.junit.Assert.assertFalse(MyDevicesCardCodec.isVirtualProvider("content://other/watchlink.virtual.devices"));
+        org.junit.Assert.assertFalse(MyDevicesCardCodec.isVirtualProvider("content://watchlink.virtual.devices.other/x"));
+    }
 }

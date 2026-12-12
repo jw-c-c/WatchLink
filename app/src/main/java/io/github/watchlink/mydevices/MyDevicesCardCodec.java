@@ -17,6 +17,12 @@ public final class MyDevicesCardCodec {
     public static final String DEFAULT_WATCH_ICON_URI =
             "android.resource://com.heytap.mydevices/drawable/default_watch";
 
+    public static boolean isVirtualProvider(String uri) {
+        return uri != null && (uri.equals(VIRTUAL_AUTHORITY)
+                || uri.equals("content://" + VIRTUAL_AUTHORITY)
+                || uri.startsWith("content://" + VIRTUAL_AUTHORITY + "/"));
+    }
+
     public record CardSnapshot(
             String deviceId,
             String watchName,

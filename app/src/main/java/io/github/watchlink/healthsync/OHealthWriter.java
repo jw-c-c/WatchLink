@@ -751,7 +751,7 @@ public final class OHealthWriter {
         });
     }
     private boolean uploadsAllowed() {
-        return settings.getBoolean(HealthSyncConfig.CLOUD, HealthSyncConfig.CLOUD_DEFAULT);
+        return false;
     }
 
     private void protect(SyncBatch rows) throws Exception {

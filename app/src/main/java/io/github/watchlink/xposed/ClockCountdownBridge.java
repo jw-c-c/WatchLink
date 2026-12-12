@@ -107,8 +107,11 @@ final class ClockCountdownBridge extends BroadcastReceiver {
 
     private HostStartupCapture startup;
 
+    private boolean legacyAlert;
+
     private void installRinging(AlarmObserverInstaller installer, ClockTimerSymbolResolver.Symbols symbols, HostStartupCapture early)
             throws ReflectiveOperationException {
+        legacyAlert = "r".equals(symbols.show()) && symbols.stop().isEmpty() && !symbols.restart();
         Class<?> view = installer.target(ClockTimerSymbolResolver.VIEW);
         Class<?> sound = installer.target(ClockTimerSymbolResolver.KLAXON);
         Method show = installer.method(view, symbols.show(), void.class, false, Context.class, Intent.class);
@@ -161,8 +164,13 @@ final class ClockCountdownBridge extends BroadcastReceiver {
         try { id = Long.parseLong(intent.getStringExtra("timer_index")); }
         catch (NumberFormatException invalid) { return; }
         long first = intent.getLongExtra("timer_first_start_time", -1);
-        if (id <= 0 || first <= 0) return;
         Ring previous = current;
+        if (legacyAlert && !intent.hasExtra("timer_first_start_time")) {
+            // Local occurrence token only. Never use it to control a native timer.
+            if (previous != null && previous.event.id() == id && previous.service.get() == service) return;
+            first = at;
+        }
+        if (id <= 0 || first <= 0) return;
         if (previous != null && previous.event.id() == id && previous.event.firstStart() == first
                 && previous.service.get() == service) return;
         Ring ring = new Ring(TimerRing.start(id, first, at, elapsed), service);
@@ -171,7 +179,7 @@ final class ClockCountdownBridge extends BroadcastReceiver {
         worker.post(() -> {
             if (closed || current != ring || !settings.isTimerEnabled()) return;
             finishDispatched();
-            sendCard(TimerCards.close(Countdown.key(id, first)));
+            if (!legacyAlert) sendCard(TimerCards.close(Countdown.key(id, ring.event.firstStart())));
             dispatched = ring;
             open(ring);
             worker.postDelayed(ringTimeout, DailyAlarmWire.MAX_WINDOW);

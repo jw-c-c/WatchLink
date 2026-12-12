@@ -652,6 +652,10 @@ public final class ModuleScope {
         });
     }
 
+    public static void writeLiveSummary(boolean value, Consumer<Boolean> callback) {
+        writeRemoteBoolean(WatchLinkPrefs.KEY_LIVE_SUMMARY, value, callback);
+    }
+
     private static void writeRemoteBoolean(String key, boolean enabled, Consumer<Boolean> callback) {
         worker.execute(() -> {
             listen();

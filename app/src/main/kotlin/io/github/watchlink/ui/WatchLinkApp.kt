@@ -896,6 +896,19 @@ private fun LazyListScope.livePage(
     item("live-regular-card") {
         Card(Modifier.fillMaxWidth()) {
             SwitchRow("同步流体云与实况通知", liveSummary, liveEnabled, state.canToggleLiveWindow, onLiveWindowEnable)
+            HorizontalDivider()
+            var saving by remember { mutableStateOf(false) }
+            var failed by remember { mutableStateOf(false) }
+            val summary = scope?.settings()?.toggle(WatchLinkPrefs.KEY_LIVE_SUMMARY) == true
+            SwitchRow(
+                "流体云摘要发到手表通知中心（实验性）",
+                if (failed) "保存失败，请检查 LSPosed 连接"
+                else "仅基础通道。开启上方同步后，额外发送静默摘要，可能含取件码。同一卡片半小时内最多一次。实况窗测试改发单条通知。",
+                summary, scope?.remotePrefsSupported() == true && !saving,
+            ) { value ->
+                saving = true
+                ModuleScope.writeLiveSummary(value) { ok -> failed = !ok; saving = false }
+            }
             ExpandableSection(visible = needsUmsScope) {
                 HorizontalDivider()
                 if (scope?.requestPending() == true) {
@@ -1929,6 +1942,9 @@ private fun LazyListScope.diagnosticsPage(
                 summary = if (health?.reachable() != true) {
                     "运动健康未应答，请先打开运动健康并连接手表。"
                 } else {
+                    if (liveTestState == "IDLE" && health.liveWatchSupport() == "SUPPORTED_BASIC"
+                        && state.scope?.settings()?.toggle(WatchLinkPrefs.KEY_LIVE_SUMMARY) == true)
+                        "发送一条模拟配送静默通知，请在手表通知中心查看。" else
                     liveTestStateSummary(liveTestState, health.liveDispatchMode())
                 },
                 endActions = {
@@ -2511,7 +2527,7 @@ private fun liveSupportSimple(health: HealthHostControl.Reply?): String = when {
     health == null || !health.reachable() -> "待运动健康上线"
     else -> when (health.liveWatchSupport()) {
         "SUPPORTED_LIVE_LEVEL" -> "已支持原生实况窗（bit 84 + 219）"
-        "SUPPORTED_BASIC" -> "已支持基础实况窗（bit 84）"
+        "SUPPORTED_BASIC" -> "检测到基础通道（bit 84），显示效果以手表为准"
         "UNSUPPORTED" -> "手表不支持实况窗"
         "WATCH_DISCONNECTED" -> "手表未连接"
         else -> "待确认"
@@ -2527,6 +2543,7 @@ private fun liveResultSimple(result: String?, source: String?): String {
         else -> ""
     }
     val msg = when (result) {
+        "SUMMARY_SENT" -> "已提交通知摘要（未确认手表展示）"
         "OPENED" -> "已提交实况窗"
         "SUBMITTED" -> "已提交实况窗状态（未确认手表展示）"
         "PENDING_RETRY" -> "实况窗状态待重试或重连恢复"
@@ -2555,6 +2572,7 @@ private fun liveDiagnosticsText(health: HealthHostControl.Reply?): String {
 
 private fun liveTestStateSummary(state: String, mode: String): String = when (state) {
     "IDLE" -> "发送模拟配送实况窗（35% 弹窗 → 6 秒静默更新至 80% → 14 秒关闭）。"
+    "SUMMARY_SENT" -> "已向华为运动健康提交一条静默测试通知，请查看手表通知中心。"
     "OPENED" -> "已提交 35% 模拟实况窗（${dispatchModeText(mode)}），6 秒后更新…"
     "UPDATED" -> "已提交 80% 静默更新，即将自动关闭…"
     "CLOSED" -> "已提交测试实况窗关闭请求（${dispatchModeText(mode)}）。"
@@ -2828,6 +2846,7 @@ private fun remotePrefsDetail(state: WatchLinkUiState): String {
 }
 
 private fun dispatchModeText(mode: String?): String = when (mode) {
+    "SUMMARY" -> "通知中心摘要"
     "START_SERVICE" -> "原生服务自启"
     "DIRECT_SDK" -> "SDK 直发回退"
     "SUBMITTED" -> "已提交原生入口"

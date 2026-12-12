@@ -180,6 +180,7 @@ final class HealthAlarmBridge extends BroadcastReceiver {
                 new HealthDisconnectNotificationBridge(app, settings, worker, readiness, sleepDnd);
         disconnectNotify.install(installer, symbols);
         disconnectNotifyBridge = disconnectNotify;
+        live.setSummaryTransport(disconnectNotify);
         wechatTakeover = new HealthWechatTakeover(app, settings, worker, disconnectNotify, sleepDnd);
         wechatTakeover.install(installer, symbols);
         notificationRemovalBridge = new HealthNotificationRemovalBridge(app, settings, worker, readiness, disconnectNotify);

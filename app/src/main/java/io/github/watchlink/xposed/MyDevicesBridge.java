@@ -188,6 +188,9 @@ final class MyDevicesBridge {
         boolean ready = supportHookReady && configHookReady && observerHookReady && queryHookReady;
         ProbeLog.info((ready ? "MYDEVICES_CARD_READY" : "MYDEVICES_CARD_DEGRADED") + " source=MY_DEVICES");
 
+        if (legacyMyDevices) {
+            ProbeLog.info(isCardEnabled() ? "MYDEVICES_LEGACY_ENABLED" : "MYDEVICES_LEGACY_DISABLED");
+        }
         if (isCardEnabled()) {
             syncConfigMap(true);
             worker.schedule(() -> {
@@ -340,6 +343,12 @@ final class MyDevicesBridge {
                     "WatchLink", VIRTUAL_PKG, 1L, 0, false, false, Boolean.FALSE, delNone);
 
             Method getPkg = deviceAppCls.getMethod("getPackageName");
+            // 15.22.20 DevicesRemoteDataSource.loadDevices reads d(), bypassing j()'s cache.
+            if (legacyMyDevices) {
+                Method apps = HostContract.declaredInstance(mgrCls, "d", List.class);
+                hook("mydevices.legacy.apps", apps, chain ->
+                        includeVirtual(chain.proceed(), getPkg, virtualDeviceApp, "MYDEVICES_APP_LIST"));
+            }
             Method cacheListMethod = findCacheListMethod(mgrCls);
             boolean hookedCache = false;
             if (cacheListMethod != null) {
@@ -393,6 +402,35 @@ final class MyDevicesBridge {
         }
     }
 
+    private Object includeVirtual(Object result, Method packageName, Object extra, String event) {
+        if (!active || !isCardEnabled() || extra == null || !(result instanceof List<?> list)) return result;
+        for (Object item : list) {
+            if (!packageName.getDeclaringClass().isInstance(item)) return result;
+            if (VIRTUAL_PKG.equals(safeInvoke(packageName, item))) return result;
+        }
+        List<Object> copy = new ArrayList<>(list);
+        copy.add(extra);
+        ProbeLog.info(event + " source=MY_DEVICES");
+        return copy;
+    }
+
+    // Both initial configuration and later package refreshes notify DevicesManager directly.
+    private void installLegacyConfigDelivery(Method getPkg) throws ReflectiveOperationException {
+        Class<?> callback = loadClass("com.heytap.mydevices.core.device.DevicesManager$c");
+        if (!loadClass("aa.bz0").isAssignableFrom(callback)) throw new NoSuchMethodException();
+        Method delivered = HostContract.declaredInstance(callback, "b", void.class, List.class);
+        hook("mydevices.legacy.delivery", delivered, chain -> {
+            Object original = chain.getArg(0);
+            Object configs = includeVirtual(original, getPkg, virtualDeviceAppConfig, "MYDEVICES_CONFIG_LIST");
+            return configs == original ? chain.proceed() : chain.proceed(new Object[]{configs});
+        });
+        Class<?> facade = loadClass("aa.qx");
+        HostContract.declaredInstance(loadClass(DEVICE_APP_SCANNER), "z", facade);
+        Method list = HostContract.declaredInstance(facade, "a", List.class);
+        hook("mydevices.legacy.scanner", list, chain ->
+                includeVirtual(chain.proceed(), getPkg, virtualDeviceAppConfig, "MYDEVICES_CONFIG_LIST"));
+    }
+
     private boolean installConfigHooks() {
         try {
             Class<?> cfgMgrCls = loadClass(CONFIGURATION_MGR);
@@ -414,6 +452,13 @@ final class MyDevicesBridge {
             if (configManagerMapField != null) configManagerMapField.setAccessible(true);
 
             Method getPkg = appCfgCls.getMethod("getPackageName");
+            if (legacyMyDevices) {
+                try {
+                    installLegacyConfigDelivery(getPkg);
+                } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
+                    ProbeLog.failure("MYDEVICES_CARD_DEGRADED", unavailable);
+                }
+            }
             Method getConfigs = cfgMgrCls.getDeclaredMethod(legacyMyDevices ? "w" : "getAppConfigurations");
             hook("mydevices.app.configs", getConfigs, chain -> {
                 capturedConfigManager = chain.getThisObject();

@@ -92,7 +92,7 @@ final class HealthSyncBridge implements AutoCloseable {
                                 int nights = SleepTimeline.normalize(batch.records()).size();
                                 ProbeLog.info("HEALTH_SYNC_SOURCE_OK records=" + batch.records().size() + " sessions=" + nights);
                                 status = "读取成功：" + batch.records().size() + " 条记录，" + nights + " 段睡眠";
-                            } else { new OHealthWriter(app,loader,()->true).accountToken(); status = "OPPO 数据库与账号已就绪"; }
+                            } else { status = new OHealthWriter(app, loader, () -> !closed).sleepImportStatus(); }
                         } else if (!huawei && ("sync".equals(intent.getStringExtra("command")) || "single".equals(intent.getStringExtra("command")))) {
                             status=sync("single".equals(intent.getStringExtra("command")));
                         } else if (!huawei && "status".equals(intent.getStringExtra("command"))) {

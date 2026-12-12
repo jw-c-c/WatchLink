@@ -17,10 +17,13 @@ final class OHealthFeatureAccess implements AutoCloseable,Application.ActivityLi
     OHealthFeatureAccess(XposedInterface m,ClassLoader l,Context a,android.content.SharedPreferences s,OHealthUiBridge o){module=m;loader=l;app=(Application)a;settings=s;owner=o;worker.allowCoreThreadTimeOut(true);}
     private boolean enabled(String key){return !closed&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false)&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,key,false);}
     void install(Map<String,String> symbols)throws Exception {
-        String ref=symbols.get("DevicesAbility");if(ref!=null){String[] p=ref.split("#");Class<?> ability=Class.forName("com.heytap.health.healthbase.ability.DevicesAbilityEnum",false,loader);Object hrv=ability.getField("HRV").get(null),wrist=ability.getField("WRIST_TEMPERATURE").get(null);
+        String ref=symbols.get("DevicesAbility");if(ref!=null){String[] p=ref.split("#");Class<?> ability=Class.forName("com.heytap.health.healthbase.ability.DevicesAbilityEnum",false,loader);
             hooks.add(HealthSyncHooks.hook(module,Class.forName(p[0],false,loader).getDeclaredMethod(p[1],ability),"healthsync.imported.capability").intercept(chain->{
                 Object result=chain.proceed();Presence data=presence;if(Boolean.TRUE.equals(result)||data==null)return result;
-                try{if(!data.account().equals(owner.account()))return result;Object requested=chain.getArg(0);if(requested==hrv&&enabled(HealthSyncConfig.HRV)&&data.hrv()||requested==wrist&&enabled(HealthSyncConfig.WRIST)&&data.wrist())return true;
+                try{if(!data.account().equals(owner.account()))return result;Object requested=chain.getArg(0);if (requested instanceof Enum<?> metric) {
+                        if ("HRV".equals(metric.name()) && enabled(HealthSyncConfig.HRV) && data.hrv()) return true;
+                        if ("WRIST_TEMPERATURE".equals(metric.name()) && enabled(HealthSyncConfig.WRIST) && data.wrist()) return true;
+                    }
                     if(requested instanceof Enum<?> value && data.metrics().contains(value.name()) && enabled(capabilitySetting(value.name())))return true;}catch(Exception ignored){}return result;
             }));
         }

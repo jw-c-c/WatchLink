@@ -70,6 +70,14 @@ public class CalendarSymbolResolverTest {
         assertTrue(resolved.actionContractVerified());
     }
 
+    @Test public void resolvesColorOsCalendar162620() {
+        String apk = System.getenv("WATCHLINK_CALENDAR16_APK");
+        assumeTrue(apk != null);
+        var symbols = CalendarSymbolResolver.scanApk(apk);
+        assertNotNull(symbols);
+        assertNotNull(CalendarSymbolResolver.Symbols.fromCache(symbols.toMap()));
+    }
+
     private static File calendarApk() {
         File apk = new File(System.getenv().getOrDefault("WATCHLINK_CALENDAR_APK", PULLED_CALENDAR_APK));
         assumeTrue("Calendar APK missing at " + apk, apk.isFile());

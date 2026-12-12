@@ -259,7 +259,7 @@ private fun HealthSyncContent(
                 HorizontalDivider()
                 BasicComponent(
                     title = "检查 OPPO 健康接口",
-                    summary = ohealthProbeText ?: "检测 OPPO 健康数据库与账号状态",
+                    summary = ohealthProbeText ?: "只读检查当前账号的睡眠分期和每日汇总",
                     endActions = {
                         TextButton(
                             text = if (probingOHealth) "检查中…" else "检查",

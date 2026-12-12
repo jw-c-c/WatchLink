@@ -254,7 +254,12 @@ final class OHealthUiBridge implements AutoCloseable {
     private List<?> read(int table,long start,long end,String account,boolean sleepSources) throws Exception {
         return read(table,start,end,account,sleepSources,null);
     }
-    List<?> readLatest(int table,String account)throws Exception { return read(table,0,System.currentTimeMillis(),account,false,null,true); }
+    List<?> readLatest(int table, String account) throws Exception {
+        long now = System.currentTimeMillis();
+        // A phone or another wearable can own the newest row. Search a bounded sleep window.
+        if (table == 1010) return read(table, now - TimeUnit.DAYS.toMillis(14), now, account, false);
+        return read(table, 0, now, account, false, null, true);
+    }
     private List<?> read(int table,long start,long end,String account,boolean sleepSources,String recordId) throws Exception {return read(table,start,end,account,sleepSources,recordId,false);}
     private List<?> read(int table,long start,long end,String account,boolean sleepSources,String recordId,boolean latest) throws Exception {
         Class<?> option=Class.forName("com.heytap.databaseengine.option.DataReadOption",false,loader);

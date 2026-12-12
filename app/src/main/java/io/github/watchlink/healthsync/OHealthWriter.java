@@ -46,6 +46,27 @@ public final class OHealthWriter {
         account = currentAccount();
         api = type("com.heytap.databaseengine.api.SportHealthDataAPI").getMethod("getInstance").invoke(null);
     }
+    /** Read-only verification for the current OPPO account. Never log row contents. */
+    public String sleepImportStatus() throws Exception {
+        guard();
+        String filter = " WHERE ssoid=? AND length(device_unique_id)=74"
+                + " AND substr(device_unique_id,1,10)='WatchLink:'"
+                + " AND substr(device_unique_id,11) NOT GLOB '*[^0-9a-f]*'";
+        boolean stages;
+        boolean summary;
+        try (Cursor rows = db.query("SELECT 1 FROM DBSleepTable" + filter
+                + " AND display=1 AND sleep_type=0 AND end_time>start_time LIMIT 1", account)) {
+            stages = rows.moveToFirst();
+        }
+        try (Cursor rows = db.query("SELECT 1 FROM DBSleepDayStat" + filter
+                + " AND total_sleep_time>0 LIMIT 1", account)) {
+            summary = rows.moveToFirst();
+        }
+        guard();
+        return "当前账号的 WatchLink 睡眠记录（全部历史）\n分期明细：" + (stages ? "已读回" : "未找到")
+                + "，每日汇总：" + (summary ? "已读回" : "未找到");
+    }
+
     public String accountToken() throws Exception { return HuaweiHealthReader.hash(account); }
     private String currentAccount() throws Exception {
         Class<?> util = type("com.heytap.databaseengineservice.store.AccountUtil");

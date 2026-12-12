@@ -49,7 +49,7 @@ public final class SyncWindowPlan {
             for(int ago=7;ago>=0;ago--)add(result,1<<kind,today.minusDays(ago),today.minusDays(ago).plusDays(1),now,zone);
         if ((mask & (1 << SyncRecord.SLEEP)) != 0) {
             LocalDate firstDay = today.minusDays(7);
-            int sleep = (1 << SyncRecord.SLEEP) | (1 << SyncRecord.BREATH);
+            int sleep = 1 << SyncRecord.SLEEP;
             result.add(new Window(sleep, SleepTimeline.dayStart(firstDay, zone), now,
                     "sleep-day:" + firstDay + ":" + today));
         }

@@ -212,7 +212,7 @@ private fun HealthSyncContent(
                 title = "设备空间使用 OPPO 健康半屏面板",
                 summary = when {
                     !ohealthInstalled -> "未检测到 OPPO 健康"
-                    !myDevicesCardEnabled -> "需同时开启「设备空间手表卡片」生效"
+                    !myDevicesCardEnabled -> "卡片未启用。请到 WatchLink → 设备空间 → 开启「显示手表设备卡片」"
                     nativePanelEnabled -> "点击控制中心或设备空间卡片时，打开 OPPO 健康原生半屏面板"
                     else -> "点击控制中心或设备空间卡片时，改用 OPPO 健康原生半屏面板"
                 },

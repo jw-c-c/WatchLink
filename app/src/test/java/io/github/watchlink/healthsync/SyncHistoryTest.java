@@ -4,6 +4,16 @@ import java.time.*;
 import java.util.*;
 import static org.junit.Assert.*;
 public class SyncHistoryTest {
+    @Test public void sleepWindowsStayWithinManualGrantAfterResume(){
+        int sleep = 1 << SyncRecord.SLEEP;
+        long now = time("2026-12-06T12:00:00Z");
+        var windows = new ArrayList<>(SyncWindowPlan.create(sleep, now, ZoneOffset.UTC));
+        assertEquals(1, windows.size());
+        windows.addAll(history("2026-10-01T00:00:00Z").pending(sleep, now, ZoneOffset.UTC, w -> false));
+        assertTrue(windows.size() > 1);
+        assertEquals(windows, SyncWindowPlan.loadRemaining(SyncWindowPlan.saveRemaining(windows), now));
+        for (var w : windows) assertEquals(sleep, w.mask());
+    }
     private static long time(String text){return Instant.parse(text).toEpochMilli();}
     private static SyncHistory history(String start){return new SyncHistory("a".repeat(64),time(start));}
     @Test public void resumesEveryDaySinceOctoberWithoutGapsOrRecentDuplication(){
@@ -24,7 +34,7 @@ public class SyncHistoryTest {
         var h=history("2026-10-01T00:00:00Z");long now=time("2026-12-06T12:00:00Z");
         assertTrue(h.pending(0,now,ZoneOffset.UTC,w->false).isEmpty());
         var a=h.pending(1<<SyncRecord.SLEEP,now,ZoneOffset.UTC,w->false);
-        assertEquals((1<<SyncRecord.SLEEP)|(1<<SyncRecord.BREATH),a.get(0).mask());
+        assertEquals(1<<SyncRecord.SLEEP,a.get(0).mask());
         String failed=a.get(0).key();var b=h.pending(1<<SyncRecord.SLEEP,now,ZoneOffset.UTC,w->!w.key().equals(failed));
         assertEquals(1,b.size());assertEquals(failed,b.get(0).key());
         assertEquals(time("2026-11-27T20:00:00Z"),b.get(0).from());

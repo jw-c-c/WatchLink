@@ -32,7 +32,7 @@ public record SyncHistory(String source, Map<Integer,Long> bounds) {
                 // Calendar-anchored weeks keep completed sparse windows stable as today advances.
                 LocalDate start=sparse?end.minusDays(1).with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)):end.minusDays(1);
                 if(start.isBefore(first))start=first;
-                int domain=1<<bit;if(bit==SyncRecord.SLEEP)domain|=1<<SyncRecord.BREATH;
+                int domain=1<<bit;
                 // Sleep's native day is previous 20:00 to current 20:00.
                 long from=bit==SyncRecord.SLEEP?SleepTimeline.dayStart(start,zone):start.atStartOfDay(zone).toInstant().toEpochMilli();
                 long until=bit==SyncRecord.SLEEP?SleepTimeline.dayStart(end,zone):end.atStartOfDay(zone).toInstant().toEpochMilli();
@@ -43,7 +43,7 @@ public record SyncHistory(String source, Map<Integer,Long> bounds) {
         }
         // Recent history first; an older scale/profile must not delay October sleep and heart data.
         candidates.sort(Comparator.comparingLong(SyncWindowPlan.Window::until).reversed()
-                .thenComparingInt(w->w.mask()==((1<<SyncRecord.SLEEP)|(1<<SyncRecord.BREATH))?0:w.mask()));
+                .thenComparingInt(w->w.mask()==(1<<SyncRecord.SLEEP)?0:w.mask()));
         return List.copyOf(candidates.subList(0,Math.min(PAGE_SIZE,candidates.size())));
     }
     public static boolean fresh(long checked, long now) { return checked > 0 && checked <= now && now - checked < RECHECK_MS; }

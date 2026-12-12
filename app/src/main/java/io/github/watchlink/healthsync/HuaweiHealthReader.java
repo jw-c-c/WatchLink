@@ -151,6 +151,7 @@ public final class HuaweiHealthReader {
                     Long.toString(from), Long.toString(until))) {
                 while (c.moveToNext()) {
                     add(rows, new SyncRecord(SyncRecord.SLEEP_WINDOW, c.getLong(0), c.getLong(1), 0, 0, 0, 0, zone(c.getString(3))));
+                    if ((mask & (1 << SyncRecord.BREATH)) == 0) continue;
                     if (c.isNull(2)) continue;
                     JSONObject report=new JSONObject(c.getString(2));
                     for(int kind:new int[]{SyncRecord.SLEEP_HEART,SyncRecord.SLEEP_OXYGEN,SyncRecord.SLEEP_HRV}) {
@@ -166,6 +167,8 @@ public final class HuaweiHealthReader {
         }
         if((mask&(1<<SyncRecord.SLEEP))!=0) {
             retainSleepStages(rows, from);
+        }
+        if ((mask & (1 << SyncRecord.SLEEP)) != 0 && (mask & (1 << SyncRecord.BREATH)) != 0) {
             var nights=SleepTimeline.normalize(rows);List<SyncRecord> vitals=new ArrayList<>();
             Class<?> dictionary=Class.forName("com.huawei.hihealth.dictionary.utils.DicDataTypeUtil$DataType",false,loader);
             int hrv=((Number)HostDatabase.call(dictionary.getField("HEART_RATE_VARIABILITY_RMSSD").get(null),"value")).intValue();

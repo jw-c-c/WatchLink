@@ -28,6 +28,19 @@ public class HealthSyncConfigTest {
             assertEquals("Mask "+bits,before,HealthSyncConfig.mask(preferences(enabled)));
         }
     }
+    @Test public void extraMetricsNeedFreshConsentAndStopOnRevocation() {
+        Set<String> keys = new HashSet<>(Set.of(HealthSyncConfig.ENABLED, HealthSyncConfig.AUTO));
+        var prefs = preferences(keys);
+        assertEquals(HealthSyncConfig.BASIC, HealthSyncConfig.mask(prefs));
+        keys.add(HealthSyncConfig.MANUAL_OXYGEN);
+        assertEquals(HealthSyncConfig.BASIC | (1 << SyncRecord.OXYGEN), HealthSyncConfig.mask(prefs));
+        keys.add(HealthSyncConfig.MANUAL_STRESS);
+        HealthSyncConfig.requireEnabled(prefs, 1 << SyncRecord.STRESS);
+        keys.remove(HealthSyncConfig.MANUAL_STRESS);
+        assertThrows(IllegalStateException.class, () -> HealthSyncConfig.requireEnabled(prefs, 1 << SyncRecord.STRESS));
+        keys.remove(HealthSyncConfig.ENABLED);
+        assertEquals(0, HealthSyncConfig.mask(prefs));
+    }
     @Test public void theNextWriteChecksTheMasterSwitch() throws Exception {
         Set<String> enabled = new HashSet<>(List.of(HealthSyncConfig.ENABLED, HealthSyncConfig.HRV, HealthSyncConfig.HEART));
         var prefs = preferences(enabled);

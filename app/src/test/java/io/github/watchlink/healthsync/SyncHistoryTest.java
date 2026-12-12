@@ -4,6 +4,14 @@ import java.time.*;
 import java.util.*;
 import static org.junit.Assert.*;
 public class SyncHistoryTest {
+    @Test public void foregroundNeverIncludesExperimentalMetrics() {
+        int basic = (1 << SyncRecord.ACTIVITY) | (1 << SyncRecord.HEART) | (1 << SyncRecord.SLEEP);
+        assertEquals(0, HealthSyncConfig.plannedMask(false,true,true,true));
+        assertEquals(basic, HealthSyncConfig.plannedMask(true,true,true,true));
+        assertEquals(basic, HealthSyncConfig.plannedMask(true,false,false,false));
+        assertEquals(basic | 1 << SyncRecord.OXYGEN, HealthSyncConfig.plannedMask(true,true,false,false));
+        assertEquals(basic | 1 << SyncRecord.STRESS, HealthSyncConfig.plannedMask(true,false,true,false));
+    }
     @Test public void sleepWindowsStayWithinManualGrantAfterResume(){
         int sleep = 1 << SyncRecord.SLEEP;
         long now = time("2026-12-06T12:00:00Z");

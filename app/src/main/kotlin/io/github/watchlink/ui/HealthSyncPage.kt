@@ -111,7 +111,7 @@ private fun HealthSyncContent(
         !ohealthInstalled -> "未检测到 OPPO 健康"
         !remoteReady -> "请先在 LSPosed 启用模块并勾选宿主"
         masterEnabled && needsScope -> "需授权「OPPO 健康」作用域"
-        masterEnabled -> "仅手动导入活动、心率和睡眠，保留手机计步。目标版本尚待真机验证"
+        masterEnabled -> "从华为运动健康单向导入，保留手机计步"
         else -> "默认关闭。仅在手动同步时导入本机，保留手机计步"
     }
 
@@ -123,16 +123,27 @@ private fun HealthSyncContent(
     ) {
         BasicComponent(
             title = "待测试功能（不稳定）",
-            summary = "仅手动导入活动、心率与睡眠历史。关闭后保留已导入数据。",
+            summary = "默认手动同步。关闭后保留已导入数据和下方选项。",
         )
         Card(Modifier.fillMaxWidth()) {
             SwitchRow(
-                title = "允许手动同步（实验性）",
+                title = "允许本地同步（实验性）",
                 summary = masterSummary,
                 checked = masterEnabled,
                 enabled = canToggleMaster,
                 onCheckedChange = { saveToggle(HealthSyncConfig.ENABLED, it) },
             )
+            if (masterEnabled) {
+                listOf(
+                    Triple(HealthSyncConfig.AUTO, "打开 OPPO 健康主页时自动同步", "先手动同步绑定账号和手表。两端服务运行时，每 30 分钟最多一次，仅近期活动、心率和睡眠"),
+                    Triple(HealthSyncConfig.MANUAL_OXYGEN, "手动导入血氧", "实验性，含历史记录。建议先检查华为接口确认有血氧记录"),
+                    Triple(HealthSyncConfig.MANUAL_STRESS, "手动导入压力", "实验性，保留华为压力分值，不转换为 OPPO 身心状态"),
+                ).forEach { (key, label, help) ->
+                    HorizontalDivider()
+                    SwitchRow(title = label, summary = help, checked = checked(key),
+                        enabled = canEdit && !syncing, onCheckedChange = { saveToggle(key, it) })
+                }
+            }
             ExpandableSection(visible = saveNotice != null) {
                 saveNotice?.let { err ->
                     HorizontalDivider()

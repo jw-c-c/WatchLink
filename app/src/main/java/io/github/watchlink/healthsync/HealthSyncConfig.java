@@ -26,7 +26,16 @@ public final class HealthSyncConfig {
     public static final String SCALE = "health_sync_scale";
     public static final int SCALE_BIT = 10;
     public static final int WORKOUT_BIT = 9;
-    public static final List<String> KEYS = List.of(ENABLED, DEVICE, CLOUD, NATIVE_PANEL);
+    public static final String AUTO = "watchlink_foreground_v1";
+    public static final String MANUAL_OXYGEN = "watchlink_manual_spo2_v1";
+    public static final String MANUAL_STRESS = "watchlink_manual_stress_v1";
+    public static final List<String> KEYS = List.of(ENABLED, DEVICE, CLOUD, AUTO, MANUAL_OXYGEN, MANUAL_STRESS, NATIVE_PANEL);
+    public static final int BASIC = (1 << SyncRecord.ACTIVITY) | (1 << SyncRecord.HEART) | (1 << SyncRecord.SLEEP);
+    public static int plannedMask(boolean enabled, boolean oxygen, boolean stress, boolean automatic) {
+        if (!enabled) return 0;
+        if (automatic) return BASIC;
+        return BASIC | (oxygen ? 1 << SyncRecord.OXYGEN : 0) | (stress ? 1 << SyncRecord.STRESS : 0);
+    }
     private static final java.util.Set<String> METRICS = java.util.Set.of(
             ACTIVITY, HEART, OXYGEN, STRESS, SLEEP, HRV, WORKOUT, SCALE, WRIST, ECG);
     public static final int ALL = (1 << SyncRecord.ACTIVITY) | (1 << SyncRecord.HEART)
@@ -38,6 +47,8 @@ public final class HealthSyncConfig {
         if (settings == null) return false;
         // Card and detail routes still use metric identifiers, never legacy preference values.
         if (CLOUD.equals(key)) return false;
+        if (OXYGEN.equals(key) || STRESS.equals(key))
+            return settings.getBoolean(ENABLED, false) && settings.getBoolean(OXYGEN.equals(key) ? MANUAL_OXYGEN : MANUAL_STRESS, false);
         if (!METRICS.contains(key)) return settings.getBoolean(key, fallback);
         return (ACTIVITY.equals(key) || HEART.equals(key) || SLEEP.equals(key))
                 && settings.getBoolean(ENABLED, false);
@@ -51,9 +62,8 @@ public final class HealthSyncConfig {
         return installed(context) ? mask(prefs) : 0;
     }
     public static int mask(android.content.SharedPreferences prefs) {
-        return option(prefs, ENABLED, false)
-                ? (1 << SyncRecord.ACTIVITY) | (1 << SyncRecord.HEART) | (1 << SyncRecord.SLEEP)
-                : 0;
+        return plannedMask(option(prefs, ENABLED, false), option(prefs, MANUAL_OXYGEN, false),
+                option(prefs, MANUAL_STRESS, false), false);
     }
 
     public static void requireEnabled(android.content.SharedPreferences prefs, int requested) {

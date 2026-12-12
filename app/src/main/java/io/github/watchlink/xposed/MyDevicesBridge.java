@@ -223,12 +223,74 @@ final class MyDevicesBridge {
         worker.shutdownNow();
     }
 
+    // 15.22.20: ht.b selects ht.c for ordinary device apps. ProductManager.s
+    // otherwise rejects devices missing an OEM ProductInfo for the selected size.
+    private void installLegacyCardRoutes() {
+        try {
+            Class<?> device = loadClass("aa.xz0");
+            Method id = HostContract.instance(device, "getDeviceId", String.class);
+            Method pkg = HostContract.instance(device, "getDeviceAppPackage", String.class);
+            try {
+                Class<?> spec = loadClass("com.oplus.mydevices.domain.entities.model.CardSpec");
+                Object small = spec.getField("SMALL").get(null);
+                if (!spec.isEnum() || !spec.isInstance(small)) throw new NoSuchFieldException();
+                Method supports = HostContract.declaredInstance(loadClass("com.oplus.mydevices.smarthome.ProductManager"),
+                        "s", boolean.class, device, spec);
+                hook("mydevices.legacy.small", supports, chain -> {
+                    Object result = chain.proceed();
+                    if (active && Boolean.FALSE.equals(result) && chain.getArg(1) == small
+                            && isCardEnabled() && currentWatch(chain.getArg(0), id, pkg)) {
+                        ProbeLog.info("MYDEVICES_SMALL_CARD");
+                        return true;
+                    }
+                    return result;
+                });
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                ProbeLog.failure("MYDEVICES_CARD_DEGRADED", error);
+            }
+            Class<?> producer = loadClass("aa.ht");
+            Method caller = HostContract.declaredInstance(producer, "b", List.class, device);
+            Method build = HostContract.declaredInstance(producer, "c", List.class, device);
+            MyDevicesControlCenterRoute route = new MyDevicesControlCenterRoute(
+                    loadClass("com.oplus.mydevices.domain.entities.plugin.ClickEvent"),
+                    loadClass("com.oplus.mydevices.domain.entities.plugin.ClickParam"));
+            module.deoptimize(caller);
+            hook("mydevices.legacy.tap", build, chain -> {
+                Object result = chain.proceed();
+                Object item = chain.getArg(0);
+                if (!active || !(result instanceof List<?> events) || !isCardEnabled()
+                        || !currentWatch(item, id, pkg) || !isNativePanelRouteActive()) return result;
+                try {
+                    var updated = route.redirect((String) id.invoke(item), VIRTUAL_PKG, VIRTUAL_PKG,
+                            io.github.watchlink.healthsync.HealthSyncConfig.OHEALTH, events);
+                    if (updated != events) ProbeLog.info("MYDEVICES_CONTROL_CENTER_ROUTE_APPLIED");
+                    return updated;
+                } catch (ReflectiveOperationException | RuntimeException error) {
+                    ProbeLog.failure("MYDEVICES_CONTROL_CENTER_ROUTE_FAILED", error);
+                    return result;
+                }
+            });
+            ProbeLog.info("MYDEVICES_CONTROL_CENTER_HOOK_READY");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            ProbeLog.failure("MYDEVICES_CONTROL_CENTER_HOOK_FAILED", error);
+        }
+    }
+
+    private boolean currentWatch(Object item, Method id, Method pkg) {
+        var snapshot = latestSnapshot;
+        return item != null && snapshot != null && snapshot.valid()
+                && VIRTUAL_PKG.equals(safeInvoke(pkg, item)) && snapshot.deviceId().equals(safeInvoke(id, item));
+    }
+
     /** 17.25.15 classes.dex, main process, PackageReady loader: Ag.e -> Bg.buildDetailPanelClickEvent.
      * The OEM producer targets IDevice.getDeviceAppPackage(), which is WatchLink for our virtual
      * watch. Only its activity event must instead target the existing :cards host panel.
      */
     private void installControlCenterRoute() {
-        if (legacyMyDevices) return; // Native control-center ABI not yet ported.
+        if (legacyMyDevices) {
+            installLegacyCardRoutes();
+            return;
+        }
         try {
             Class<?> device = loadClass(IDEVICE_CLASS);
             Method getId = HostContract.instance(device, "getMyDeviceId", String.class);

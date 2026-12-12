@@ -12,6 +12,9 @@ class HealthSyncPageTest {
             HealthSyncConfig.ENABLED,
             HealthSyncConfig.DEVICE,
             HealthSyncConfig.CLOUD,
+            HealthSyncConfig.AUTO,
+            HealthSyncConfig.MANUAL_OXYGEN,
+            HealthSyncConfig.MANUAL_STRESS,
             HealthSyncConfig.NATIVE_PANEL,
         )
         assertEquals(HealthSyncConfig.KEYS.toSet(), pageKeys)

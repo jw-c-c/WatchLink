@@ -7,6 +7,10 @@ public final class SyncBinding {
     private static final String KEY = "watchlink_account_binding_v1";
     private SyncBinding() {}
 
+    public static boolean matches(SharedPreferences prefs, String grant, String target, String source) {
+        return grant != null && !grant.isBlank() && (grant + ":" + target + ":" + source).equals(prefs.getString(KEY, ""));
+    }
+
     public static void check(SharedPreferences prefs, String grant, String target, String source) {
         if (grant == null || grant.isBlank() || !target.matches("[0-9a-f]{64}") || !source.matches("[0-9a-f]{64}"))
             throw new IllegalStateException("SYNC_DISABLED");

@@ -62,9 +62,18 @@ public final class OHealthWriter {
                 + " AND total_sleep_time>0 LIMIT 1", account)) {
             summary = rows.moveToFirst();
         }
+        String oxygen = importedMetric("DBBloodOxygenSaturation", filter);
+        String stress = importedMetric("DBStressTable", filter);
         guard();
-        return "当前账号的 WatchLink 睡眠记录（全部历史）\n分期明细：" + (stages ? "已读回" : "未找到")
-                + "，每日汇总：" + (summary ? "已读回" : "未找到");
+        return "当前账号的 WatchLink 记录（全部历史）\n分期明细：" + (stages ? "已读回" : "未找到")
+                + "，每日汇总：" + (summary ? "已读回" : "未找到")
+                + "\n血氧：" + oxygen + "，压力：" + stress;
+    }
+
+    private String importedMetric(String table, String filter) {
+        try (Cursor rows = db.query("SELECT 1 FROM " + table + filter + " LIMIT 1", account)) {
+            return rows.moveToFirst() ? "已读回" : "未找到";
+        } catch (Exception unavailable) { return "接口不可用"; }
     }
 
     public String accountToken() throws Exception { return HuaweiHealthReader.hash(account); }

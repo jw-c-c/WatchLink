@@ -341,17 +341,24 @@ final class HealthWatchStatusCollector {
     }
 
     private boolean installChargeHook(AlarmObserverInstaller installer, HealthSymbolResolver.Symbols symbols) {
-        if (symbols == null || symbols.status().chargeMethod().isEmpty()) return false;
+        if (symbols == null || symbols.status().chargeMethod().isEmpty()) {
+            ProbeLog.info("HEALTH_WATCH_STATUS_DEGRADED stage=charge_method");
+            return false;
+        }
         try {
             var status = symbols.status();
             Class<?> cls = installer.target(HealthBatterySymbols.MANAGER);
             Method putCharge = installer.method(cls, status.chargeMethod(), void.class, false, String.class, int.class);
             Field field = cls.getDeclaredField(status.chargeField());
-            if (!Modifier.isStatic(field.getModifiers()) || field.getType() != Map.class) return false;
+            if (!Modifier.isStatic(field.getModifiers()) || !Map.class.isAssignableFrom(field.getType())) {
+                ProbeLog.info("HEALTH_WATCH_STATUS_DEGRADED stage=charge_map");
+                return false;
+            }
             field.setAccessible(true);
             chargeMapField = field;
             installer.observe("health.watch.charge", putCharge, (chain, result) -> {
-                if (installed && chain.getArg(0) instanceof String mac && chain.getArg(1) instanceof Integer value) {
+                if (installed && chain.getArg(0) instanceof String mac && chain.getArg(1) instanceof Integer value
+                        && (value == 0 || value == 1)) {
                     onChargeObserved(mac, value == 1);
                 }
             });

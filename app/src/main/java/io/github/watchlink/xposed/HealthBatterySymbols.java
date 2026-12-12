@@ -19,7 +19,8 @@ record HealthBatterySymbols(String fullMethod, String beanClass, String chargeMe
     static final String DESCRIPTOR = "L" + MANAGER.replace('.', '/') + ";";
     static final HealthBatterySymbols NONE = new HealthBatterySymbols("", "", "", "");
     private static final String DEVICE = "Lcom/huawei/health/devicemgr/business/entity/DeviceInfo;";
-    private static final String MAP = "Ljava/util/Map;";
+    private static final Set<String> MAP_TYPES = Set.of("Ljava/util/Map;", "Ljava/util/HashMap;",
+            "Ljava/util/concurrent/ConcurrentMap;", "Ljava/util/concurrent/ConcurrentHashMap;");
 
     void save(Map<String, String> values) {
         values.put("fullMethod", fullMethod);
@@ -82,12 +83,14 @@ record HealthBatterySymbols(String fullMethod, String beanClass, String chargeMe
         for (var instruction : method.getImplementation().getInstructions()) {
             if (!(instruction instanceof ReferenceInstruction ref)) continue;
             if (ref.getReference() instanceof StringReference value) {
-                marker |= value.getString().equals("putChargeByIdentify, identify is null");
+                marker |= value.getString().startsWith("putChargeByIdentify");
             } else if (instruction.getOpcode() == Opcode.SGET_OBJECT && ref.getReference() instanceof FieldReference f
-                    && DESCRIPTOR.equals(f.getDefiningClass()) && MAP.equals(f.getType())) {
+                    && DESCRIPTOR.equals(f.getDefiningClass()) && MAP_TYPES.contains(f.getType())) {
                 maps.add(f.getName());
-            } else if (ref.getReference() instanceof MethodReference call && MAP.equals(call.getDefiningClass())
-                    && call.getName().equals("put")) {
+            } else if (ref.getReference() instanceof MethodReference call && MAP_TYPES.contains(call.getDefiningClass())
+                    && call.getName().equals("put")
+                    && call.getParameterTypes().equals(List.of("Ljava/lang/Object;", "Ljava/lang/Object;"))
+                    && call.getReturnType().equals("Ljava/lang/Object;")) {
                 put = true;
             }
         }

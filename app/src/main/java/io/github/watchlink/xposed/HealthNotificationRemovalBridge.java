@@ -103,25 +103,34 @@ final class HealthNotificationRemovalBridge implements AutoCloseable {
             ProbeLog.info("HEALTH_NOTIFY_REMOVAL_UNAVAILABLE source=PHONE reason=CONTRACT");
             return;
         }
+        String stage = "factory";
         try {
             Class<?> owner = installer.target(symbols.notifySendDataClass());
             Class<?> command = installer.target("com.huawei.datatype.DeviceCommand");
             factory = requireUnique(owner, Modifier.PUBLIC | Modifier.STATIC, owner, Context.class);
             dataContent = installer.method(command, "getDataContent", byte[].class, false);
+            stage = "delete_command";
             deleteCommand = requireUnique(owner, Modifier.PUBLIC, command, int.class);
+            stage = "delete_identity";
             deleteIdentity = requireUnique(owner, Modifier.PUBLIC, command, Bundle.class, command);
+            stage = "send";
             send = requireUnique(owner, Modifier.PUBLIC, boolean.class, command, int.class);
+            stage = "post";
             Method post = requireUnique(owner, Modifier.PUBLIC, command, Bundle.class, int.class, command);
+            stage = "receiver";
             Class<?> integrated = installer.target("com.huawei.hwdevice.phoneprocess.receiver.IntegratedServicesReceiver");
             Method nativeMessage = requireUnique(integrated, Modifier.PRIVATE, void.class,
                     Bundle.class, boolean.class, boolean.class);
+            stage = "native_delete";
             Method nativeDelete = requireUnique(integrated, Modifier.PRIVATE, void.class,
                     java.util.List.class, Intent.class);
             // classes2.dex: the public sender selects DeviceInfo, then the private
             // overload submits the command via HwDeviceMgrInterface.
+            stage = "native_send";
             Class<?> deviceInfo = installer.target("com.huawei.health.devicemgr.business.entity.DeviceInfo");
             Method nativeSend = requireUnique(owner, Modifier.PRIVATE, boolean.class, int.class, command, deviceInfo);
             Method identifyDevice = installer.method(deviceInfo, "getDeviceIdentify", String.class, false);
+            stage = "install";
             installer.intercept("health.notify.removal.post", post, chain -> {
                 Object result = chain.proceed();
                 if (enabled() && chain.getArg(0) instanceof Bundle bundle) {
@@ -224,7 +233,7 @@ final class HealthNotificationRemovalBridge implements AutoCloseable {
             ProbeLog.info("HEALTH_NOTIFY_REMOVAL_READY source=PHONE");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError err) {
             disableRemoteRemoval();
-            ProbeLog.failure("HEALTH_NOTIFY_REMOVAL_UNAVAILABLE", err);
+            ProbeLog.failure("HEALTH_NOTIFY_REMOVAL_UNAVAILABLE stage=" + stage, err);
         }
     }
 

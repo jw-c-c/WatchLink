@@ -25,7 +25,12 @@ final class ClockEarlyCapture {
     static ClockEarlyCapture install(XposedInterface module, ClassLoader loader) {
         ClockEarlyCapture capture = new ClockEarlyCapture();
         try {
-            Class<?> klaxon = Class.forName(ClockSymbolResolver.KLAXON, false, loader);
+            Class<?> klaxon;
+            try {
+                klaxon = Class.forName(ClockSymbolResolver.KLAXON, false, loader);
+            } catch (ClassNotFoundException renamed) {
+                klaxon = Class.forName(ClockSymbolResolver.LEGACY_KLAXON, false, loader);
+            }
             Class<?> service = Class.forName(ClockSymbolResolver.SERVICE, false, loader);
             if (klaxon.getClassLoader() != loader || service.getClassLoader() != loader
                     || !Service.class.isAssignableFrom(service)) throw new ClassNotFoundException("Clock defining loader");
@@ -85,10 +90,12 @@ final class ClockEarlyCapture {
         Method match = null;
         for (Method method : klaxon.getDeclaredMethods()) {
             Class<?>[] args = method.getParameterTypes();
-            if (!"start".equals(method.getName()) || method.getReturnType() != void.class
+            boolean legacy = ClockSymbolResolver.LEGACY_KLAXON.equals(klaxon.getName());
+            if (!(legacy ? "v" : "start").equals(method.getName()) || method.getReturnType() != void.class
                     || !Modifier.isPublic(method.getModifiers()) || !Modifier.isStatic(method.getModifiers())
                     || method.isSynthetic() || args.length != 3 || args[0] != Context.class
                     || args[1].isPrimitive() || args[1].isArray() || args[2] != Boolean.class) continue;
+            if (legacy && !ClockSymbolResolver.LEGACY_OCCURRENCE.equals(args[1].getName())) continue;
             if (match != null) return null;
             match = method;
         }

@@ -34,16 +34,20 @@ final class ClockTimerSymbolResolver {
     private static final String FULL = "com.oplus.alarmclock.timer.TimerAlertFullScreen";
     private static final String CONTEXT = "Landroid/content/Context;", INTENT = "Landroid/content/Intent;";
     private static final List<String> SHOW_PARAMS = List.of(CONTEXT, INTENT);
-    record Symbols(String show, String stop, boolean restart) {}
+    record Symbols(String show, String stop, boolean restart, boolean legacy) {
+        Symbols(String show, String stop, boolean restart) {
+            this(show, stop, restart, false);
+        }
+    }
 
     static Symbols resolve(ApkSymbolCache cache, String[] sources) {
         String fingerprint = ApkSymbolCache.fingerprint("timer-v3", sources);
         Map<String, String> saved = cache.read(fingerprint);
         if (saved.containsKey("show")) return new Symbols(saved.get("show"), saved.getOrDefault("stop", ""),
-                Boolean.parseBoolean(saved.get("restart")));
+                Boolean.parseBoolean(saved.get("restart")), Boolean.parseBoolean(saved.get("legacy")));
         Symbols result = scan(sources);
         if (result != null) cache.write(fingerprint, Map.of("show", result.show, "stop", result.stop,
-                "restart", String.valueOf(result.restart)));
+                "restart", String.valueOf(result.restart), "legacy", String.valueOf(result.legacy)));
         return result;
     }
 
@@ -77,7 +81,7 @@ final class ClockTimerSymbolResolver {
             if (method.getParameterTypes().equals(List.of(CONTEXT, "Z")) && "V".equals(method.getReturnType())
                     && AccessFlags.STATIC.isSet(method.getAccessFlags()) && alertCloseContract(refs)) alertClosers.add(method.getName());
         }
-        if (legacyAlert(view)) return new Symbols("r", "", false);
+        if (legacyAlert(view)) return new Symbols("r", "", false, true);
         String alertClose = unique(alertClosers);
         Set<String> stops = new HashSet<>();
         if (!alertClose.isEmpty()) {

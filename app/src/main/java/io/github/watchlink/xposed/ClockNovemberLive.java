@@ -96,7 +96,9 @@ final class ClockNovemberLive implements ClockLiveActions.Reader {
                     if (uri != null && "com.coloros.alarmclock.alarmclock".equals(uri.getAuthority()))
                         revision.incrementAndGet();
                 });
-        Method start = i.staticMethod(i.target(ClockSymbolResolver.KLAXON), "start",
+        boolean legacy = ClockSymbolResolver.LEGACY_OCCURRENCE.equals(occurrence.getName());
+        Method start = i.staticMethod(i.target(legacy ? ClockSymbolResolver.LEGACY_KLAXON
+                : ClockSymbolResolver.KLAXON), legacy ? "v" : "start",
                 void.class, Context.class, occurrence, Boolean.class);
         Method accepted = i.method(service, symbols.serviceAcceptMethod(), void.class, false, String.class);
         Method command = i.method(service, "onStartCommand", int.class, false, Intent.class, int.class, int.class);

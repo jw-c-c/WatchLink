@@ -306,7 +306,7 @@ final class MyDevicesBridge {
             Class<?> scanner = loadClass(DEVICE_APP_SCANNER);
             Field configs = config.getDeclaredField("d");
             if (!observer.isInterface() || Modifier.isStatic(configs.getModifiers())
-                    || !Map.class.isAssignableFrom(configs.getType())) return false;
+                    || configs.getType() != java.util.concurrent.ConcurrentHashMap.class) return false;
             HostContract.declaredInstance(config, "w", List.class);
             HostContract.declaredInstance(config, "I", loadClass(DEVICE_APP_CONFIG_CLASS), String.class);
             HostContract.declaredInstance(config, "L", void.class);
@@ -632,7 +632,9 @@ final class MyDevicesBridge {
                     return chain.proceed();
                 });
             } catch (NoSuchMethodException ignored) {}
-        } catch (Throwable ignored) {}
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            ProbeLog.failure("MYDEVICES_CARD_DEGRADED stage=icon", unavailable);
+        }
     }
 
     private static boolean isVirtualDevice(Object dev, Method getPkg, Method getId) {

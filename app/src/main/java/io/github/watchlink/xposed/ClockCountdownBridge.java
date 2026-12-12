@@ -111,7 +111,7 @@ final class ClockCountdownBridge extends BroadcastReceiver {
 
     private void installRinging(AlarmObserverInstaller installer, ClockTimerSymbolResolver.Symbols symbols, HostStartupCapture early)
             throws ReflectiveOperationException {
-        legacyAlert = "r".equals(symbols.show()) && symbols.stop().isEmpty() && !symbols.restart();
+        legacyAlert = symbols.legacy();
         Class<?> view = installer.target(ClockTimerSymbolResolver.VIEW);
         Class<?> sound = installer.target(ClockTimerSymbolResolver.KLAXON);
         Method show = installer.method(view, symbols.show(), void.class, false, Context.class, Intent.class);

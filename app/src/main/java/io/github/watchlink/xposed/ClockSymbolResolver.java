@@ -38,9 +38,11 @@ import java.util.zip.ZipFile;
  * while simultaneously verifying the native action bytecode contract.
  */
 final class ClockSymbolResolver {
-    static final String SCHEMA = "clock-v5";
+    static final String SCHEMA = "clock-v6";
     static final String FIELD_PREFIX = "field:";
     static final String KLAXON = "com.oplus.alarmclock.alert.AlarmKlaxon";
+    static final String LEGACY_KLAXON = "z4.s";
+    static final String LEGACY_OCCURRENCE = "q4.b2";
     static final String SERVICE = "com.oplus.alarmclock.alert.AlarmService";
     static final String STATE_MANAGER = "com.oplus.alarmclock.alarmclock.AlarmStateManager";
     static final String PROVIDER = "com.oplus.alarmclock.provider.ClockProvider";
@@ -151,7 +153,7 @@ final class ClockSymbolResolver {
     static Symbols scanApk(String... sources) {
         if (sources == null || sources.length == 0) return null;
         try {
-            ClassDef klaxon = null, service = null, manager = null, provider = null, application = null;
+            ClassDef klaxon = null, legacyKlaxon = null, service = null, manager = null, provider = null, application = null;
             List<DexBackedDexFile> dexes = new ArrayList<>();
             Set<String> defined = new HashSet<>();
             Set<String> duplicates = new HashSet<>();
@@ -169,6 +171,7 @@ final class ClockSymbolResolver {
                                 String d = type.getType();
                                 if (!defined.add(d)) duplicates.add(d);
                                 if (D_KLAXON.equals(d)) { klaxon = type; keepDex = true; }
+                                else if (desc(LEGACY_KLAXON).equals(d)) { legacyKlaxon = type; keepDex = true; }
                                 else if (D_SERVICE.equals(d)) { service = type; keepDex = true; }
                                 else if (D_STATE_MANAGER.equals(d)) { manager = type; keepDex = true; }
                                 else if (D_PROVIDER.equals(d)) { provider = type; keepDex = true; }
@@ -179,6 +182,8 @@ final class ClockSymbolResolver {
                     }
                 }
             }
+            boolean legacy = klaxon == null && legacyKlaxon != null;
+            if (legacy && !duplicates.contains(desc(LEGACY_KLAXON))) klaxon = legacyKlaxon;
             if (klaxon == null || service == null || provider == null || application == null
                     || duplicates.contains(D_KLAXON) || duplicates.contains(D_SERVICE)
                     || duplicates.contains(D_PROVIDER) || duplicates.contains(D_APPLICATION)) {
@@ -188,6 +193,7 @@ final class ClockSymbolResolver {
 
             // 1. AlarmKlaxon.start(Context, <Occurrence>, Boolean) -> Occurrence descriptor
             String occurrenceDesc = findOccurrenceFromKlaxon(klaxon);
+            if (legacy && !desc(LEGACY_OCCURRENCE).equals(occurrenceDesc)) return null;
             if (occurrenceDesc == null || duplicates.contains(occurrenceDesc)) return null;
 
             ClassDef occurrenceDef = findClass(dexes, occurrenceDesc);
@@ -239,7 +245,7 @@ final class ClockSymbolResolver {
 
             // 4. AlarmService instance field, accept(String)V, and stopService(Context, long, boolean)V
             String serviceInstanceField = findUniquePublicInstanceField(service, occurrenceDesc);
-            String serviceAcceptMethod = findServiceAcceptMethod(service);
+            String serviceAcceptMethod = findServiceAcceptMethod(service, legacy);
             String providerNotifyMethod = findProviderNotifyMethod(provider);
             String applicationGetter = findApplicationGetter(application);
             if (serviceInstanceField == null || serviceAcceptMethod == null
@@ -249,7 +255,7 @@ final class ClockSymbolResolver {
 
             // 5. Verify native action contract (AlarmService.stop + AlarmStateManager finish/snooze/dismiss)
             ActionMethods actions = null;
-            if (manager != null && canSnoozeMethod != null) {
+            if (!legacy && manager != null && canSnoozeMethod != null) {
                 try {
                     String stop = findStopServiceMethod(service);
                     if (stop != null) {
@@ -281,7 +287,7 @@ final class ClockSymbolResolver {
         String found = null;
         for (Method m : klaxon.getDirectMethods()) {
             if (!AccessFlags.PUBLIC.isSet(m.getAccessFlags()) || !AccessFlags.STATIC.isSet(m.getAccessFlags())) continue;
-            if (!"start".equals(m.getName()) || !"V".equals(m.getReturnType())) continue;
+            if (!(desc(LEGACY_KLAXON).equals(klaxon.getType()) ? "v" : "start").equals(m.getName()) || !"V".equals(m.getReturnType())) continue;
             List<? extends CharSequence> params = m.getParameterTypes();
             if (params.size() != 3) continue;
             if (D_CONTEXT.contentEquals(params.get(0)) && D_BOOLEAN_OBJ.contentEquals(params.get(2))) {
@@ -427,7 +433,7 @@ final class ClockSymbolResolver {
         return match;
     }
 
-    private static String findServiceAcceptMethod(ClassDef service) {
+    private static String findServiceAcceptMethod(ClassDef service, boolean legacy) {
         String match = null;
         for (Method m : service.getVirtualMethods()) {
             int flags = m.getAccessFlags();
@@ -439,7 +445,10 @@ final class ClockSymbolResolver {
             for (Instruction insn : m.getImplementation().getInstructions()) {
                 if (insn instanceof ReferenceInstruction ref) {
                     if (ref.getReference() instanceof MethodReference call
-                            && D_KLAXON.equals(call.getDefiningClass()) && "stop".equals(call.getName())) {
+                            && (legacy ? desc(LEGACY_KLAXON).equals(call.getDefiningClass())
+                                    && "x".equals(call.getName()) && call.getParameterTypes().equals(List.of(D_CONTEXT))
+                                    && "V".equals(call.getReturnType())
+                                    : D_KLAXON.equals(call.getDefiningClass()) && "stop".equals(call.getName()))) {
                         callsStop = true;
                     } else if (ref.getReference() instanceof StringReference str
                             && str.getString().contains("stopCurrentAlarm")) {

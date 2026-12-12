@@ -26,7 +26,7 @@ import java.util.zip.ZipFile;
  * Scans DEX once per APK fingerprint. Known SDK names are a fallback for unreadable APKs.
  */
 final class HealthSymbolResolver {
-    static final String SCHEMA = "health-v9";
+    static final String SCHEMA = "health-v10";
     private static final String D_PLUGIN_PROXY = "Lcom/huawei/haf/bundle/AppBundlePluginProxy;";
     private static final String D_DEVICE_MGR_API = "Lcom/huawei/health/devicemgr/api/DeviceMgrApi;";
     private static final String D_SAMPLE_CMD_API = "Lcom/huawei/health/devicemgr/api/outofprocess/SendSampleCommandApi;";

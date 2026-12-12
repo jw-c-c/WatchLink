@@ -16,7 +16,7 @@ public final class DeviceMenuSummary {
   Predicate<String> p=k->{try{return read!=null&&read.test(k);}catch(RuntimeException e){return false;}};
   if ("MenuSportHealthView".equals(tag)) {
    if (!p.test(HealthSyncConfig.ENABLED)) return "未开启";
-   return p.test(HealthSyncConfig.CLOUD) ? "全部数据 · 允许云同步" : "全部数据 · 仅本机";
+   return "手动同步 · 仅本机";
   }
   String[] keys=switch(tag){
    case "MenuNotificationItem"->new String[]{KEY_NOTIFY_MUTE_DND_ENABLED,KEY_NOTIFY_SILENT_PUSH_ENABLED,KEY_NOTIFY_SILENT_FOCUS_ENABLED,KEY_NOTIFY_SILENT_GAME_ENABLED,KEY_NOTIFY_DISCONNECT_STAGE_ENABLED,KEY_NOTIFY_REMOVAL_SYNC_ENABLED,KEY_NOTIFY_BURST_THROTTLE_ENABLED};

@@ -5,6 +5,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class DiagnosticEventsTest {
+    @Test public void legacyHealthDiagnosticsOnlyRetainKnownStages() {
+        String failure = "HEALTH_NOTIFY_REMOVAL_UNAVAILABLE stage=handoff type=NoSuchMethodException";
+        assertEquals(failure, DiagnosticEvents.event(failure + " stage=private"));
+        for (String suffix : "QUERY ON OFF UNAVAILABLE".split(" ")) {
+            String event = "HEALTH_WATCH_CHARGE_" + suffix;
+            assertEquals(event, DiagnosticEvents.event(event + " device=private"));
+        }
+    }
+
     @Test public void voiceStagesKeepOnlyFixedMarkers() {
         for (String stage : "READY SKIPPED UNAVAILABLE EVENT INIT ENGINE_MISSING ENGINE_PRESENT KIT_STOP ML_INIT ML_STOP LANG_QUERY OTHER_STATE".split(" ")) {
             String event = "HEALTH_VOICE_" + stage;

@@ -96,6 +96,7 @@ final class HealthWatchStatusCollector {
     private BroadcastReceiver statusReceiver;
     private Method batteryReadMethod;
     private Field chargeMapField;
+    private volatile byte[] monitorQuery;
     private volatile boolean installed;
     private volatile String lastKnownName = "";
     private volatile HealthCooperativeReadiness.WatchDeviceInfo appearance = HealthCooperativeReadiness.WatchDeviceInfo.DISCONNECTED;
@@ -122,9 +123,20 @@ final class HealthWatchStatusCollector {
         this.changeListener = listener;
     }
 
-    void install(AlarmObserverInstaller installer, HealthSymbolResolver.Symbols symbols) {
+    void install(AlarmObserverInstaller installer, HealthSymbolResolver.Symbols symbols, boolean sdkReady) {
         boolean batteryReady = installBatteryHook(installer, symbols);
-        boolean chargeReady = installChargeHook(installer, symbols);
+        boolean chargeReady;
+        if (Health15Support.matches(app)) {
+            if (sdkReady && sender != null && sender.directFallbackReady()) {
+                try { monitorQuery = Health15Support.chargeQuery(installer); }
+                catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                    ProbeLog.failure("HEALTH_WATCH_CHARGE_UNAVAILABLE", failure);
+                }
+            }
+            chargeReady = monitorQuery != null;
+            // A cached charge flag may refer to a charger disconnected while the process was gone.
+            cachedCharging = false;
+        } else chargeReady = installChargeHook(installer, symbols);
         boolean directQueryReady = sender != null && sender.directFallbackReady();
         registerStatusReceiver();
         installed = true;
@@ -185,7 +197,16 @@ final class HealthWatchStatusCollector {
 
     /** Called from WatchIngressProbe when an inbound 01 08 battery frame arrives on SDK receive. */
     void observeSdkFrame(String mac, byte[] frame) {
-        if (!installed || !isBatteryResponseFrame(frame)) return;
+        if (!installed) return;
+        if (monitorQuery != null && Health15Support.monitorFrame(frame)) {
+            int state = Health15Support.chargeValue(frame);
+            if (state >= 0 && mac != null && !mac.isBlank() && mac.equalsIgnoreCase(lastKnownMac)) {
+                ProbeLog.info(state == 1 ? "HEALTH_WATCH_CHARGE_ON" : "HEALTH_WATCH_CHARGE_OFF");
+                onChargeObserved(mac, state == 1);
+            }
+            return;
+        }
+        if (!isBatteryResponseFrame(frame)) return;
         int level = parseBatteryResponseFrame(frame);
         if (level >= 0 && level <= 100) {
             onBatteryObserved(mac, level);
@@ -280,6 +301,11 @@ final class HealthWatchStatusCollector {
             if (!sent) return;
             ProbeLog.info("HEALTH_WATCH_BATTERY_QUERY_SENT source=HEALTH");
             latch.await(BATTERY_QUERY_WAIT_MS, TimeUnit.MILLISECONDS);
+            byte[] query = monitorQuery;
+            if (installed && query != null && mac.equalsIgnoreCase(lastKnownMac)) {
+                ProbeLog.info(sender.sendDeviceCommand(mac, 53, 2, query.clone())
+                        ? "HEALTH_WATCH_CHARGE_QUERY" : "HEALTH_WATCH_CHARGE_UNAVAILABLE");
+            }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } finally {
@@ -432,7 +458,7 @@ final class HealthWatchStatusCollector {
         }
         boolean changed = cachedCharging != charging;
         cachedCharging = charging;
-        lastUpdatedAtMs = System.currentTimeMillis();
+        if (monitorQuery == null) lastUpdatedAtMs = System.currentTimeMillis();
         persistCache();
         if (changed) {
             try { worker.execute(() -> refreshAndNotify(false)); } catch (RuntimeException ignored) {}

@@ -44,6 +44,16 @@ final class HealthNotificationRemovalBridge implements AutoCloseable {
         Command(Identity identity, String target, boolean delete, int type) { this(identity, target, delete, type, 0, -1); }
     }
     private final Map<Object, Command> commands = new IdentityHashMap<>();
+    // 15.1.4.340 kil.d and kil.b both return void, including early exits. Only a
+    // synchronous handoff of the exact command to jtv counts as a submission.
+    static final class Handoff {
+        final Object command;
+        private boolean seen;
+        Handoff(Object command) { this.command = command; }
+        void observe(Object actual) { if (command != null && command == actual) seen = true; }
+        boolean submitted(Object actual) { return seen && command == actual; }
+    }
+    private final ThreadLocal<Handoff> handoff = new ThreadLocal<>();
     private final ThreadLocal<Command> fallback = new ThreadLocal<>();
     private final ThreadLocal<Command> inFlight = new ThreadLocal<>();
     private volatile BroadcastReceiver receiver;
@@ -114,7 +124,9 @@ final class HealthNotificationRemovalBridge implements AutoCloseable {
             stage = "delete_identity";
             deleteIdentity = requireUnique(owner, Modifier.PUBLIC, command, Bundle.class, command);
             stage = "send";
-            send = requireUnique(owner, Modifier.PUBLIC, boolean.class, command, int.class);
+            boolean legacy = "kil".equals(owner.getName()) && Health15Support.matches(app);
+            Class<?> resultType = legacy ? void.class : boolean.class;
+            send = requireUnique(owner, Modifier.PUBLIC, resultType, command, int.class);
             stage = "post";
             Method post = requireUnique(owner, Modifier.PUBLIC, command, Bundle.class, int.class, command);
             stage = "receiver";
@@ -128,8 +140,22 @@ final class HealthNotificationRemovalBridge implements AutoCloseable {
             // overload submits the command via HwDeviceMgrInterface.
             stage = "native_send";
             Class<?> deviceInfo = installer.target("com.huawei.health.devicemgr.business.entity.DeviceInfo");
-            Method nativeSend = requireUnique(owner, Modifier.PRIVATE, boolean.class, int.class, command, deviceInfo);
+            Method nativeSend = requireUnique(owner, Modifier.PRIVATE, resultType, int.class, command, deviceInfo);
             Method identifyDevice = installer.method(deviceInfo, "getDeviceIdentify", String.class, false);
+            if (legacy) {
+                stage = "handoff";
+                Class<?> api = installer.target("com.huawei.hwdevice.phoneprocess.framework.hwdevicemgr.dmsmanager.HwDeviceMgrInterface");
+                Class<?> manager = installer.target("jtv");
+                if (!api.isAssignableFrom(manager) || owner.getDeclaredField("n").getType() != api)
+                    throw new NoSuchMethodException("Health 15 device manager");
+                installer.staticMethod(installer.target("jto"), "a", api, Context.class);
+                Method submit = installer.method(manager, "sendDeviceData", void.class, false, command);
+                installer.observe("health.notify.removal.handoff", submit, (chain, result) -> {
+                    Handoff current = handoff.get();
+                    if (current != null) current.observe(chain.getArg(0));
+                });
+                installer.deoptimize(submit);
+            }
             stage = "install";
             installer.intercept("health.notify.removal.post", post, chain -> {
                 Object result = chain.proceed();
@@ -166,25 +192,39 @@ final class HealthNotificationRemovalBridge implements AutoCloseable {
                 Command tracked = take(chain.getArg(0));
                 Command requested = fallback.get();
                 if (requested != null && (!Objects.equals(requested.target(), freshTarget())
-                        || !ledger.canDelete(requested.identity(), requested.sourceGeneration(), requested.target(), now()))) return false;
+                        || !ledger.canDelete(requested.identity(), requested.sourceGeneration(), requested.target(), now()))) return legacy ? null : Boolean.FALSE;
                 if (tracked != null && !tracked.delete() && enabled()
-                        && ledger.removed(tracked.identity().key(), tracked.identity().postTime())) return false;
+                        && ledger.removed(tracked.identity().key(), tracked.identity().postTime())) return legacy ? null : Boolean.FALSE;
                 Command previous = inFlight.get();
+                Handoff previousHandoff = legacy ? handoff.get() : null;
+                Handoff current = legacy && requested != null ? previousHandoff
+                        : legacy && tracked != null ? new Handoff(chain.getArg(0)) : null;
+                if (legacy && requested == null) handoff.set(current);
                 inFlight.set(tracked);
                 try {
                     Object result = chain.proceed();
-                    if (Boolean.TRUE.equals(result) && tracked != null && tracked.delete()
+                    if ((legacy ? current != null && current.submitted(chain.getArg(0)) : Boolean.TRUE.equals(result))
+                            && tracked != null && tracked.delete()
                             && tracked.identity() != null && Objects.equals(tracked.target(), freshTarget())) {
                         // NotifySendData returns true immediately after void sendDeviceData, before any ACK.
                         if (requested == null) execute(() -> ProbeLog.info("HEALTH_NOTIFY_REMOVAL_NATIVE_SUBMITTED source=PHONE"));
                     }
                     return result;
                 } finally {
+                    if (legacy && requested == null) {
+                        if (previousHandoff == null) handoff.remove(); else handoff.set(previousHandoff);
+                    }
                     if (previous == null) inFlight.remove(); else inFlight.set(previous);
                 }
             });
             installer.intercept("health.notify.removal.native_send", nativeSend, chain -> {
                 Command tracked = inFlight.get();
+                if (legacy && fallback.get() != null && handoff.get() != null
+                        && handoff.get().command == chain.getArg(1)) {
+                    String selected = (String) identifyDevice.invoke(chain.getArg(2));
+                    if (selected == null || !Objects.equals(device, DeviceToken.of(selected))
+                            || !Objects.equals(fallback.get().target(), freshTarget())) return null;
+                }
                 // Read only this already-selected object's in-memory identity in the callback.
                 String rawDevice = null;
                 if (enabled() && tracked != null && !tracked.delete() && tracked.identity() != null) {
@@ -199,7 +239,9 @@ final class HealthNotificationRemovalBridge implements AutoCloseable {
                     if (content != null && content.length <= 8192) payload = content.clone();
                 }
                 Object result = chain.proceed();
-                if (Boolean.TRUE.equals(result) && rawDevice != null && !rawDevice.isEmpty()) {
+                Handoff witness = legacy ? handoff.get() : null;
+                if (rawDevice != null && !rawDevice.isEmpty() && (legacy
+                        ? witness != null && witness.submitted(chain.getArg(1)) : Boolean.TRUE.equals(result))) {
                     String selected = rawDevice;
                     byte[] snapshot = payload;
                     execute(() -> {
@@ -222,6 +264,7 @@ final class HealthNotificationRemovalBridge implements AutoCloseable {
             installer.deoptimize(nativeMessage);
             installer.deoptimize(nativeDelete);
             installer.deoptimize(send);
+            if (legacy) installer.deoptimize(nativeSend);
             transport.setRemovalConnectionObserver(this::onConnectionChanged);
             installed = true;
             settings.onNotifyRemovalSyncChanged(value -> {
@@ -430,12 +473,15 @@ final class HealthNotificationRemovalBridge implements AutoCloseable {
                 ProbeLog.info("HEALTH_NOTIFY_REMOVAL_IDENTITY source=PHONE " + sourceApp(identity.pkg()) + " result=" + match);
                 if (posted == null || !posted.matches(deletion)) continue;
                 responseUntil = now() + FRESH_MS;
-                if (Boolean.TRUE.equals(send.invoke(sender, command, 2))) {
+                Handoff witness = send.getReturnType() == void.class ? new Handoff(command) : null;
+                if (witness != null) handoff.set(witness);
+                Object result = send.invoke(sender, command, 2);
+                if (witness != null ? witness.submitted(command) : Boolean.TRUE.equals(result)) {
                     ProbeLog.info("HEALTH_NOTIFY_REMOVAL_SUBMITTED source=PHONE " + sourceApp(identity.pkg()));
                 } else ProbeLog.info("HEALTH_NOTIFY_REMOVAL_FAILED source=PHONE");
             } catch (ReflectiveOperationException | RuntimeException err) {
                 ProbeLog.failure("HEALTH_NOTIFY_REMOVAL_FAILED", err);
-            } finally { fallback.remove(); }
+            } finally { handoff.remove(); fallback.remove(); }
         }
         if (attempted && enabled()) {
             // Idempotent key/ID deletion, revalidated against the latest source generation and connection.

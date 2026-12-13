@@ -34,7 +34,7 @@ final class WatchIngressProbe {
             if (batteryReceived != null && packet != null) {
                 try {
                     bytes = (byte[]) data.invoke(packet);
-                    isBattery = HealthWatchStatusCollector.isBatteryResponseFrame(bytes);
+                    isBattery = HealthWatchStatusCollector.isBatteryResponseFrame(bytes) || Health15Support.monitorFrame(bytes);
                 } catch (ReflectiveOperationException ignored) {
                     bytes = null;
                 }

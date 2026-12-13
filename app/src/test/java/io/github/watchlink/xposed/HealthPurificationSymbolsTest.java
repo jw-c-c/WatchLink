@@ -101,6 +101,25 @@ public class HealthPurificationSymbolsTest {
         }
     }
 
+    @Test public void verifiesLegacyNotificationAndWearEngineCallSites() throws Exception {
+        String path = System.getenv("WATCHLINK_HEALTH15_APK");
+        org.junit.Assume.assumeTrue(path != null);
+        try (var apk = new ZipFile(path)) {
+            var base = dex(apk, "classes.dex");
+            String command = "Lcom/huawei/datatype/DeviceCommand;";
+            String info = "Lcom/huawei/health/devicemgr/business/entity/DeviceInfo;";
+            String manager = "Lcom/huawei/hwdevice/phoneprocess/framework/hwdevicemgr/dmsmanager/HwDeviceMgrInterface;";
+            check(base, "kil", "d(" + command + "I)V", "Lkil;->b(I" + command + info + ")V");
+            check(base, "kil", "b(I" + command + info + ")V", "->getDeviceIdentify()", "->sendDeviceData(" + command + ")V");
+            check(base, "kil", "<init>()V", "Ljto;->a(Landroid/content/Context;)" + manager);
+            check(base, "jto", "a(Landroid/content/Context;)" + manager, "Ljtv;->c()Ljtv;");
+            check(base, "jtv", "sendDeviceData(" + command + ")V", "->getServiceID()I");
+            var monitor = dex(apk, "classes8.dex");
+            check(monitor, "txf", "c(Ljava/lang/String;)" + command, "chargeStatus", "->setCommandID(I)V");
+            check(monitor, "tua", "c(" + info + "[B)V", "Ltwz;->e(Ljava/util/List;I)I");
+        }
+    }
+
     @Test public void verifiesHealth17011300CallSites() throws Exception {
         verify(HealthApkFixtures.health17011300(), HEALTH_17011300);
     }

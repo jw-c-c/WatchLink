@@ -213,8 +213,8 @@ final class HealthAlarmBridge extends BroadcastReceiver {
                 bat.onWatchStatusObserved(snap);
             }
         });
-        watchStatus.install(installer, symbols);
         watchStatusCollector = watchStatus;
+        watchStatus.install(installer, symbols, sdkObserverReady);
         healthDeviceSource=new HealthDeviceSource(app,worker,settings,watchStatus,watchImageResolver);healthDeviceSource.install();
         installVoiceDiagnostics(installer);
         registerMyDevicesPullReceiver();

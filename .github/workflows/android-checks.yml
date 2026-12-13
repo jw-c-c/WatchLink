@@ -32,12 +32,29 @@ jobs:
             mkdir -p "$HOME/.android"
             printf '%s' "$SIGNER" | base64 -d > "$HOME/.android/debug.keystore"
           fi
-      - name: Test and assemble
-        run: bash gradlew testDebugUnitTest assembleDebug --stacktrace
-      - name: Verify APK
-        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk'
+      - name: Test and build Debug and R8 Release with the same test signer
+        run: bash gradlew testDebugUnitTest assembleDebug assembleRelease -PwatchlinkUseExistingSigner=true --stacktrace
+      - name: Verify both APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          for variant in debug release; do
+            apk="app/build/outputs/apk/$variant/app-$variant.apk"
+            "$tools/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/$variant.certs"
+            "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/$variant.badging"
+            grep -Fx "minSdkVersion:'34'" "$RUNNER_TEMP/$variant.badging"
+            grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/$variant.badging"
+            unzip -p "$apk" META-INF/xposed/java_init.list | grep -Fx 'io.github.watchlink.xposed.WatchLinkModule'
+          done
+          diff <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/debug.certs") <(grep 'certificate SHA-256 digest:' "$RUNNER_TEMP/release.certs")
       - uses: actions/upload-artifact@v4
         with:
-          name: WatchLink-ColorOS15-${{ github.sha }}
+          name: WatchLink-ColorOS15-R8-arm64-v8a-${{ github.sha }}
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WatchLink-ColorOS15-Debug-arm64-v8a-${{ github.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

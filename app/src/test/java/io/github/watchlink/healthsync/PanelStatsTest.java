@@ -6,6 +6,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PanelStatsTest {
+    @Test public void gridPreservesOrderAndIsolatesChart() {
+        var defaults=PanelLayout.rows(null);
+        assertEquals(List.of(2,2,2,1),defaults.stream().map(List::size).toList());
+        var rows=PanelLayout.rows("heart,-oxygen,battery,steps,kcal,sleep,-stress");
+        assertEquals(List.of(1,1,2,1),rows.stream().map(List::size).toList());
+        assertEquals("battery",rows.get(1).get(0).key());
+        assertEquals("heart",rows.get(0).get(0).key());
+        assertTrue(PanelLayout.rows("-steps,-kcal,-sleep,-heart,-oxygen,-stress,-battery").isEmpty());
+    }
     @Test public void signedInAccountOnlyAndNoDayDoubleCounting() {
         long now=Instant.parse("2026-01-01T17:00:00Z").toEpochMilli();
         var values=PanelStats.read((kind,sql,args)->{

@@ -17,5 +17,24 @@ public record PanelLayout(String key, String title, boolean visible) {
         }
         return List.copyOf(cards.values());
     }
+    /** A full-width battery chart breaks a pair without changing the chosen order. */
+    public static List<List<PanelLayout>> rows(String raw) {
+        List<List<PanelLayout>> rows=new ArrayList<>();
+        PanelLayout left=null;
+        for (var item:parse(raw)) {
+            if (!item.visible()) continue;
+            if (item.key().equals("battery")) {
+                if (left!=null) rows.add(List.of(left));
+                left=null;
+                rows.add(List.of(item));
+            } else if (left==null) left=item;
+            else {
+                rows.add(List.of(left,item));
+                left=null;
+            }
+        }
+        if (left!=null) rows.add(List.of(left));
+        return List.copyOf(rows);
+    }
     public String encode() { return (visible ? "" : "-") + key; }
 }

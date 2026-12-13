@@ -6,6 +6,15 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PanelStatsTest {
+    @Test public void scaleUsesOriginalSideAndRespectsNativeInsets() {
+        assertEquals(150,PanelLayout.side(412,12,16,100));
+        assertEquals(120,PanelLayout.side(412,12,16,80));
+        assertEquals(180,PanelLayout.side(412,12,16,120));
+        assertEquals(134,PanelLayout.side(312,12,16,120));
+        assertEquals(0,PanelLayout.side(0,12,16,100));
+        assertEquals(100,PanelLayout.scale(0));
+        assertEquals(100,PanelLayout.scale(123));
+    }
     @Test public void gridPreservesOrderAndIsolatesChart() {
         var defaults=PanelLayout.rows(null);
         assertEquals(List.of(2,2,2,1),defaults.stream().map(List::size).toList());

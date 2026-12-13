@@ -244,6 +244,31 @@ private fun HealthSyncContent(
 
         if (nativePanelEnabled) {
             SectionTitle("磁贴面板 · 卡片显示与排序")
+            val savedScale = PanelLayout.scale(settings?.integer(PanelLayout.SCALE) ?: PanelLayout.DEFAULT_SCALE)
+            var scale by remember(savedScale) { mutableStateOf(savedScale) }
+            fun saveScale(next: Int) {
+                if (saving || !canEdit) return
+                saving = true
+                saveNotice = null
+                ModuleScope.writePanelScale(next) { ok ->
+                    if (ok) {
+                        scale = next
+                        onRefresh()
+                    } else saveNotice = "卡片大小保存失败"
+                    saving = false
+                }
+            }
+            Card(Modifier.fillMaxWidth()) {
+                BasicComponent(title = "健康方卡大小  $scale%", summary = "每次调整 5%，重新打开磁贴生效")
+                BasicComponent(title = "80% – 120%", endActions = {
+                    TextButton("缩小", { saveScale(scale - PanelLayout.STEP) },
+                        enabled = canEdit && scale > PanelLayout.MIN_SCALE)
+                    TextButton("默认", { saveScale(PanelLayout.DEFAULT_SCALE) },
+                        enabled = canEdit && scale != PanelLayout.DEFAULT_SCALE)
+                    TextButton("放大", { saveScale(scale + PanelLayout.STEP) },
+                        enabled = canEdit && scale < PanelLayout.MAX_SCALE)
+                })
+            }
             var layout by remember(settings) { mutableStateOf(PanelLayout.parse(settings?.string(PanelLayout.PREF))) }
             fun saveLayout(next: List<PanelLayout>) {
                 if (saving) return

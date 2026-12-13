@@ -592,6 +592,11 @@ public final class ModuleScope {
         writeRemoteString(WatchLinkPrefs.KEY_MYDEVICES_TAP_TARGET, normalized, callback);
     }
 
+    public static void writePanelScale(int percent, Consumer<Boolean> callback) {
+        writeRemoteInt(io.github.watchlink.healthsync.PanelLayout.SCALE,
+                io.github.watchlink.healthsync.PanelLayout.scale(percent), callback);
+    }
+
     public static void writePanelLayout(String layout, Consumer<Boolean> callback) {
         writeRemoteString(io.github.watchlink.healthsync.PanelLayout.PREF, layout, callback);
     }

@@ -25,6 +25,7 @@ final class TileDashboard {
     private final int muted,accent,ink,surface,gap;
     private final float radius;
     private final boolean dark;
+    private final int scale;
     private final Constructor<? extends View> factory;
     private final Context theme;
     private int dp(int n) { return Math.round(n*a.getResources().getDisplayMetrics().density); }
@@ -60,6 +61,25 @@ final class TileDashboard {
         view.setAutoSizeTextTypeUniformWithConfiguration(10,size,1,TypedValue.COMPLEX_UNIT_SP);
         return view;
     }
+    private static final class MetricPair extends LinearLayout {
+        private final int gap,inset,scale;
+        MetricPair(Context theme,int gap,int inset,int scale) {
+            super(theme);
+            this.gap=gap;
+            this.inset=inset;
+            this.scale=scale;
+            setBaselineAligned(false);
+        }
+        @Override protected void onMeasure(int width,int height) {
+            int full=MeasureSpec.getSize(width);
+            int side=PanelLayout.side(full,gap,inset,scale);
+            int left=Math.max(0,(full-2*side-gap)/2);
+            int right=Math.max(0,full-2*side-gap-left);
+            if (left!=getPaddingLeft() || right!=getPaddingRight()) setPadding(left,0,right,0);
+            super.onMeasure(width,height);
+        }
+    }
+
     private static final class Square extends LinearLayout {
         Square(Context context) { super(context); }
         @Override protected void onMeasure(int width,int height) {
@@ -86,24 +106,26 @@ final class TileDashboard {
         };
         var tile=new Square(theme);
         style(tile);
+        int pad=dp(Math.round(12*PanelLayout.scale(scale)/100f));
+        tile.setPadding(pad,pad,pad,pad);
         var header=new LinearLayout(theme);
         header.setGravity(Gravity.CENTER_VERTICAL);
         int icon=theme.getResources().getIdentifier(resource,"drawable",theme.getPackageName());
         if (icon!=0) try {
             var image=new ImageView(theme);
             image.setImageResource(icon);
-            var params=new LinearLayout.LayoutParams(dp(25),dp(25));
+            var params=new LinearLayout.LayoutParams(dp(20),dp(20));
             params.setMarginEnd(dp(6));
             header.addView(image,params);
         } catch (RuntimeException ignored) {}
         var name=label(item.title(),15,ink);
         name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         header.addView(name,new LinearLayout.LayoutParams(0,-1,1));
-        tile.addView(header,-1,dp(26));
+        tile.addView(header,-1,dp(22));
         String value=authorized?metrics.get(key):null;
         var styled=new SpannableString(value==null?"—":value);
         var units=java.util.regex.Pattern.compile("[^0-9]+").matcher(styled);
-        while (units.find()) styled.setSpan(new RelativeSizeSpan(0.48f),units.start(),units.end(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        while (units.find()) styled.setSpan(new RelativeSizeSpan(0.55f),units.start(),units.end(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         var number=label(styled,34,value==null?muted:color);
         number.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         tile.addView(number,new LinearLayout.LayoutParams(-1,0,1));
@@ -111,7 +133,7 @@ final class TileDashboard {
                 metrics.getOrDefault(key+"Time","今日汇总");
         var caption=label(note,13,muted);
         caption.setMaxLines(value==null?2:1);
-        tile.addView(caption,-1,dp(value==null?32:20));
+        tile.addView(caption,-1,dp(value==null?28:18));
         return tile;
     }
     private LinearLayout.LayoutParams spaced() {
@@ -129,7 +151,8 @@ final class TileDashboard {
             if (TAG.equals(root.getChildAt(i).getTag())) root.removeViewAt(i);
     }
     TileDashboard(Activity activity,LinearLayout root,Bundle data,Map<String,String> metrics,
-                  String layout,boolean authorized,Constructor<? extends View> factory) {
+                  String layout,boolean authorized,Constructor<? extends View> factory,int scale) {
+        this.scale=PanelLayout.scale(scale);
         a=activity;
         this.factory=factory;
         theme=root.getContext();
@@ -140,12 +163,18 @@ final class TileDashboard {
         surface=themeValue("couiColorCardBackground",dark?0xff242426:Color.WHITE,false);
         radius=themeValue("couiCardRadius",dp(20),true);
         ink=dark?0xfff4f4f5:0xff202124;
+        int marginId=theme.getResources().getIdentifier("coui_preference_card_margin_horizontal","dimen",theme.getPackageName());
+        int inset=marginId==0?dp(16):theme.getResources().getDimensionPixelSize(marginId);
         var body=new LinearLayout(theme);
         body.setTag(TAG);
         body.setOrientation(LinearLayout.VERTICAL);
         for (var items:PanelLayout.rows(layout)) {
-            var line=new LinearLayout(theme);
-            if (items.get(0).key().equals("battery")) {
+            boolean chart=items.get(0).key().equals("battery");
+            var line=chart?new LinearLayout(theme):new MetricPair(theme,gap,inset,this.scale);
+            var bounds=spaced();
+            if (chart) {
+                bounds.setMarginStart(inset);
+                bounds.setMarginEnd(inset);
                 style(line);
                 curve(line,data);
             } else {
@@ -156,7 +185,7 @@ final class TileDashboard {
                     line.addView(metric(items.get(i),metrics,authorized),params);
                 }
             }
-            body.addView(line,spaced());
+            body.addView(line,bounds);
         }
         var button=row("华为运动健康应用","打开华为运动健康");
         // OPPO derives the corner shape from the row's index and sibling count on attach.

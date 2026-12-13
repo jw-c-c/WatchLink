@@ -65,7 +65,7 @@ final class OHealthNativePanelBridge implements AutoCloseable {
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener = (p, key) -> {
         if (HealthSyncConfig.ENABLED.equals(key) || HealthSyncConfig.GRANT.equals(key)
                 || HealthSyncConfig.MANUAL_OXYGEN.equals(key) || HealthSyncConfig.MANUAL_STRESS.equals(key)
-                || PanelLayout.PREF.equals(key)) main.post(this::finishSessions);
+                || PanelLayout.PREF.equals(key) || PanelLayout.SCALE.equals(key)) main.post(this::finishSessions);
         if (HealthSyncConfig.NATIVE_PANEL.equals(key)) main.post(() -> { if (!enabled()) finishSessions(); });
     };
 
@@ -279,7 +279,8 @@ final class OHealthNativePanelBridge implements AutoCloseable {
         if (!s.loaded) return;
         TileDashboard.remove(root);
         new TileDashboard(a,root,s.data,s.metrics,settings.getString(PanelLayout.PREF,""),
-                HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false),rowFactory);
+                HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false),rowFactory,
+                settings.getInt(PanelLayout.SCALE,PanelLayout.DEFAULT_SCALE));
     }
 
     private PanelSession prepare(Activity a, Intent intent) {

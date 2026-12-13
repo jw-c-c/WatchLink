@@ -43,6 +43,14 @@ final class HostSettings {
     private volatile Consumer<Boolean> sleepStopVideoChangedCallback;
     private volatile Consumer<String> sleepStopVideoCustomPkgsChangedCallback;
     private volatile Consumer<Boolean> myDevicesCardChangedCallback;
+    private volatile Runnable intervalChanged;
+    void onIntervalChanged(Runnable listener) { intervalChanged=listener; }
+    long intervalMs(WatchLinkPrefs.WatchInterval item) {
+        try {
+            if (remote!=null) return 1000L*item.validSeconds(remote.getInt(item.key,item.seconds));
+        } catch (RuntimeException ignored) {}
+        return 1000L*item.seconds;
+    }
     private volatile Consumer<Boolean> healthNativePanelChangedCallback;
     private volatile Consumer<String> myDevicesTapTargetChangedCallback;
     private volatile Consumer<Boolean> rawCommandDebugChangedCallback;
@@ -192,6 +200,9 @@ final class HostSettings {
                                 io.github.watchlink.notify.SleepVideoStopPolicy.parseCustomPackages(
                                         prefs.getString(WatchLinkPrefs.KEY_SLEEP_STOP_VIDEO_CUSTOM_PKGS, ""))));
                     }
+                } else if (WatchLinkPrefs.WatchInterval.matches(key)) {
+                    Runnable update=intervalChanged;
+                    if (update!=null) update.run();
                 } else if (WatchLinkPrefs.KEY_MYDEVICES_CARD_ENABLED.equals(key)) {
                     Consumer<Boolean> callback = myDevicesCardChangedCallback;
                     if (callback != null) {
@@ -473,7 +484,6 @@ final class HostSettings {
         return false;
     }
 
-    boolean panelDataEnabled(){return remote != null && remote.getBoolean(io.github.watchlink.healthsync.HealthSyncConfig.ENABLED,false);}
     boolean isHealthNativePanelEnabled(){return readBoolean(io.github.watchlink.healthsync.HealthSyncConfig.NATIVE_PANEL);}
     void onHealthNativePanelChanged(Consumer<Boolean> callback){healthNativePanelChangedCallback=callback;}
 
@@ -749,6 +759,7 @@ final class HostSettings {
         sleepStopVideoChangedCallback = null;
         sleepStopVideoCustomPkgsChangedCallback = null;
         myDevicesCardChangedCallback = null;
+        intervalChanged=null;
         healthNativePanelChangedCallback = null;
         myDevicesTapTargetChangedCallback = null;
         rawCommandDebugChangedCallback = null;

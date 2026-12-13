@@ -29,7 +29,7 @@ final class TileDashboard {
         t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         return t;
     }
-    private LinearLayout card() {
+    private LinearLayout card(LinearLayout parent,boolean half) {
         LinearLayout row=new LinearLayout(a);
         row.setOrientation(LinearLayout.VERTICAL);
         var bg=new GradientDrawable();
@@ -37,107 +37,71 @@ final class TileDashboard {
         bg.setCornerRadius(dp(19));
         row.setBackground(bg);
         row.setPadding(dp(18),dp(13),dp(18),dp(13));
-        var lp=new LinearLayout.LayoutParams(-1,-2);
+        var lp=new LinearLayout.LayoutParams(half?0:-1,-2,half?1:0);
+        if (half && parent.getChildCount()>0) lp.leftMargin=dp(9);
         lp.bottomMargin=dp(9);
-        body.addView(row,lp);
+        parent.addView(row,lp);
         return row;
     }
-    static void remove(Activity activity) {
-        ViewGroup root=activity.findViewById(android.R.id.content);
-        if (root==null) return;
-        View old=root.findViewWithTag(TAG);
-        if (old instanceof DashboardScroll scroll) {
-            root.removeView(scroll);
-            scroll.prior.forEach(View::setImportantForAccessibility);
-        }
+    static void remove(LinearLayout root) {
+        for (int i=root.getChildCount()-1;i>=0;i--)
+            if (TAG.equals(root.getChildAt(i).getTag())) root.removeViewAt(i);
     }
-    private static final class DashboardScroll extends ScrollView {
-        final Map<View,Integer> prior=new java.util.IdentityHashMap<>();
-        DashboardScroll(Activity activity) { super(activity); }
-    }
-    TileDashboard(Activity activity,String name,String image,Bundle data,Map<String,String> metrics,
-                  String layout,Runnable openHealth) {
+    TileDashboard(Activity activity,LinearLayout root,Bundle data,Map<String,String> metrics,
+                  String layout,boolean authorized) {
         a=activity;
         dark=(a.getResources().getConfiguration().uiMode&48)==32;
         ink=dark?0xfff6f7fa:0xff182127;
         muted=dark?0xffb2bec6:0xff546269;
         surface=dark?0xff202529:0xffffffff;
         accent=dark?0xff6edac0:0xff00765e;
-        DashboardScroll scroll=new DashboardScroll(a);
-        scroll.setTag(TAG);
-        scroll.setClickable(true);
-        scroll.setBackgroundColor(dark?0xff101416:0xfff1f4f5);
-        scroll.setOnApplyWindowInsetsListener((v,insets)->{
-            var bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
-            return insets;
-        });
         body=new LinearLayout(a);
-        body.setPadding(dp(16),dp(8),dp(16),dp(20));
+        body.setTag(TAG);
         body.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(body,new ScrollView.LayoutParams(-1,-2));
-        var back=text("‹  返回",17,accent);
-        back.setOnClickListener(v->a.finish());
-        body.addView(back,-1,dp(48));
-        var header=card();
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        if (!image.isEmpty()) {
-            var icon=new ImageView(a);
-            icon.setImageURI(android.net.Uri.fromFile(new java.io.File(image)));
-            icon.setPadding(0,0,dp(12),0);
-            header.addView(icon,dp(76),dp(76));
-        }
-        var title=new LinearLayout(a);
-        title.setOrientation(LinearLayout.VERTICAL);
-        header.addView(title);
-        title.addView(text(name,20,ink));
-        int level=data.getInt("battery",-1);
-        title.addView(text((data.getBoolean("connected")?"已连接":"未连接")+
-                (level<0?"":"   ·   "+level+"%")+(data.getBoolean("charging")?"   充电中":""),15,accent));
+        body.setPadding(dp(10),dp(8),dp(10),0);
+        LinearLayout pair=null;
+        boolean wide=a.getResources().getConfiguration().screenWidthDp>=360
+                && a.getResources().getConfiguration().fontScale<=1.15f;
+        int index=0;
+        int[] colors=dark?new int[]{0xff86dfba,0xffffad76,0xffb1acff,0xffff909a,0xff82caff,0xffdbafff}
+                :new int[]{0xff007855,0xffb24e0d,0xff6151ba,0xffc13452,0xff1769ac,0xff8945ac};
         for (var item:PanelLayout.parse(layout)) {
             if (!item.visible()) continue;
-            var box=card();
             String key=item.key();
             if (key.equals("battery")) {
+                pair=null;
+                var box=card(body,false);
                 box.addView(text(item.title(),16,ink));
                 curve(box,data);
                 continue;
             }
-            var row=new LinearLayout(a);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            box.addView(row);
-            row.addView(text(item.title(),16,ink),new LinearLayout.LayoutParams(0,-2,1));
+            if (pair==null || pair.getChildCount()==2 || !wide) {
+                pair=new LinearLayout(a);
+                body.addView(pair,-1,-2);
+            }
+            var box=card(pair,wide);
+            int color=colors[index++%colors.length];
+            box.addView(text(item.title(),15,color));
             boolean known=metrics.containsKey(key);
-            row.addView(text(metrics.getOrDefault(key,"暂无数据"),known?20:15,known?accent:muted));
-            if (known) box.addView(text("华为运动健康  ·  "+metrics.getOrDefault(key+"Time","今日汇总"),12,muted));
+            String value=metrics.getOrDefault(key,authorized?"暂无数据":"未开启健康同步");
+            box.addView(text(value,known?(value.length()>9?16:21):14,known?ink:muted));
+            box.addView(text(metrics.getOrDefault(key+"Time",known?"今日汇总":"OPPO 健康"),12,muted));
         }
-        action("打开 OPPO 健康",openHealth);
-        action("打开华为运动健康",()->{
+        var button=new LinearLayout(a);
+        button.setTag(TAG);
+        button.setMinimumHeight(dp(56));
+        button.setGravity(Gravity.CENTER_VERTICAL);
+        button.setPadding(dp(22),0,dp(22),0);
+        button.addView(text("打开华为运动健康   ›",16,accent));
+        button.setOnClickListener(v->{
             try {
                 Intent launch=a.getPackageManager().getLaunchIntentForPackage(HealthSyncConfig.HUAWEI);
                 if (launch!=null) { a.startActivity(launch); a.finish(); return; }
             } catch (RuntimeException ignored) {}
             Toast.makeText(a,"无法打开华为运动健康",Toast.LENGTH_SHORT).show();
         });
-        ViewGroup root=a.findViewById(android.R.id.content);
-        remove(a);
-        root.addView(scroll,-1,-1);
-        for (int i=0;i<root.getChildCount();i++) {
-            var child=root.getChildAt(i);
-            if (child!=scroll) {
-                scroll.prior.put(child,child.getImportantForAccessibility());
-                child.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            }
-        }
-        scroll.requestApplyInsets();
-    }
-    private void action(String label,Runnable launch) {
-        var button=card();
-        button.setMinimumHeight(dp(56));
-        button.setGravity(Gravity.CENTER_VERTICAL);
-        button.addView(text(label+"   ›",16,accent));
-        button.setOnClickListener(v->launch.run());
+        root.addView(body,0,new LinearLayout.LayoutParams(-1,-2));
+        root.addView(button,new LinearLayout.LayoutParams(-1,-2));
     }
     private void curve(LinearLayout box,Bundle data) {
         long[] points=data.getLongArray("curve");

@@ -26,6 +26,7 @@ final class OHealthNativePanelBridge implements AutoCloseable {
     private static final String PANEL = "com.heytap.health.linkage.ui.DeviceDetailsPanelActivity";
     private final XposedInterface module;
     private final ClassLoader loader;
+    private final OHealthUiBridge owner;
     private final Context app;
     private final SharedPreferences settings;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -35,6 +36,24 @@ final class OHealthNativePanelBridge implements AutoCloseable {
     private final CopyOnWriteArrayList<XposedInterface.HookHandle> hooks = new CopyOnWriteArrayList<>();
     private volatile boolean closed, ready, failed;
     private boolean earlyInstalled;
+    private boolean listening;
+    private final BroadcastReceiver chargeReceiver=new BroadcastReceiver() {
+        @Override public void onReceive(Context context,Intent intent) {
+            if (closed || sessions.isEmpty() || !HealthDeviceSource.CHARGE_CHANGED.equals(intent.getAction())
+                    || !HealthSyncConfig.HUAWEI.equals(getSentFromPackage())) return;
+            try {
+                if (getSentFromUid()!=app.getPackageManager().getApplicationInfo(HealthSyncConfig.HUAWEI,0).uid) return;
+                for (var entry:new ArrayList<>(sessions.entrySet())) {
+                    var s=entry.getValue();
+                    Activity a=entry.getKey();
+                    if (s.loaded && valid(a,s)) {
+                        s.requested=false;
+                        start(a,s);
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+    };
     private NativeFactory beanFactory, batteryFactory;
     private Class<?> panelClass, watchFaceClass, adapterClass;
     private Method notifyBeans, adapterNotify;
@@ -72,6 +91,7 @@ final class OHealthNativePanelBridge implements AutoCloseable {
     private static final class PanelSession {
         final String deviceId;
         String watchName, imagePath = "";
+        WeakReference<android.widget.LinearLayout> host=new WeakReference<>(null);
         Bundle data;
         Map<String,String> metrics = Map.of();
         boolean loaded, connected, charging, created, requested;
@@ -80,7 +100,8 @@ final class OHealthNativePanelBridge implements AutoCloseable {
         PanelSession(String id, String name) { deviceId = id; watchName = MyDevicesCardCodec.sanitizeDisplayName(name); }
     }
 
-    OHealthNativePanelBridge(XposedInterface module, ClassLoader loader, Context app, SharedPreferences settings) {
+    OHealthNativePanelBridge(XposedInterface module, ClassLoader loader, Context app, SharedPreferences settings, OHealthUiBridge owner) {
+        this.owner=owner;
         this.module = module; this.loader = loader; this.app = app; this.settings = settings;
         worker.allowCoreThreadTimeOut(true);
     }
@@ -209,6 +230,8 @@ final class OHealthNativePanelBridge implements AutoCloseable {
             if (Integer.valueOf(4).equals(chain.getArg(0))) openOHealthDeviceTab(a);
             return null;
         });
+        try { installInlineCards(load(symbols.get("PanelFunctionCard"))); }
+        catch (Exception | LinkageError e) { ProbeLog.info("PANEL_INLINE_UNAVAILABLE error="+e.getClass().getSimpleName()); }
         ready = true;
         main.post(() -> {
             if (closed) return;
@@ -217,8 +240,50 @@ final class OHealthNativePanelBridge implements AutoCloseable {
         ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_READY");
     }
 
+    // The function row is rebound by the native list. Keep its two frames and divider intact.
+    private void installInlineCards(Class<?> card) throws Exception {
+        String pkg="com.heytap.sporthealth.blib.adapter.";
+        Class<?> holder=load(pkg+"holder.JViewHolder");
+        Method bind=card.getDeclaredMethod("onBindViewHolder",holder,int.class,List.class,load(pkg+"face.OnViewClickListener"));
+        requireVoid(bind);
+        Method get=holder.getMethod("getView",int.class);
+        if (get.getReturnType()!=View.class || Modifier.isStatic(bind.getModifiers())) throw new NoSuchMethodException();
+        int functions=resource("id","device_info_functions"), common=resource("id","device_info_common_layout");
+        hook(bind,"inline",chain->{
+            Object result=chain.proceed();
+            if (Looper.myLooper()!=Looper.getMainLooper()) return result;
+            try {
+                View top=(View)get.invoke(chain.getArg(0),functions), bottom=(View)get.invoke(chain.getArg(0),common);
+                if (top==null || bottom==null || !(top.getParent() instanceof android.widget.LinearLayout root)
+                        || root!=bottom.getParent() || root.getOrientation()!=android.widget.LinearLayout.VERTICAL) return result;
+                TileDashboard.remove(root);
+                Context context=root.getContext();
+                for (int i=0;i<10 && !(context instanceof Activity) && context instanceof ContextWrapper wrapper;i++)
+                    context=wrapper.getBaseContext();
+                if (context instanceof Activity a) {
+                    PanelSession s=sessions.get(a);
+                    if (s!=null && valid(a,s)) {
+                        s.host=new WeakReference<>(root);
+                        renderCards(a,s,root);
+                    }
+                }
+            } catch (Exception | LinkageError e) { ProbeLog.info("PANEL_INLINE_FAILED error="+e.getClass().getSimpleName()); }
+            return result;
+        });
+    }
+
+    private void renderCards(Activity a,PanelSession s,android.widget.LinearLayout root) {
+        if (!s.loaded) return;
+        TileDashboard.remove(root);
+        new TileDashboard(a,root,s.data,s.metrics,settings.getString(PanelLayout.PREF,""),
+                HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false));
+    }
+
     private PanelSession prepare(Activity a, Intent intent) {
-        if (sessions.containsKey(a)) TileDashboard.remove(a);
+        if (sessions.containsKey(a)) {
+            var root=sessions.get(a).host.get();
+            if (root!=null) TileDashboard.remove(root);
+        }
         PanelSession prior = sessions.remove(a); if (prior != null) prior.cancelled = true;
         if (intent == null || !virtualId(intent.getStringExtra("device_id"))) return null;
         String id = intent.getStringExtra("device_id");
@@ -231,6 +296,11 @@ final class OHealthNativePanelBridge implements AutoCloseable {
         repaint(a, s);
         a.getWindow().getDecorView().setVisibility(View.VISIBLE);
         if (s.requested) return; s.requested = true;
+        if (!listening) try {
+            app.registerReceiver(chargeReceiver,new IntentFilter(HealthDeviceSource.CHARGE_CHANGED),Context.RECEIVER_EXPORTED);
+            listening=true;
+        } catch (RuntimeException ignored) {}
+        boolean statusOnly=s.loaded;
         WeakReference<Activity> ref = new WeakReference<>(a);
         try { worker.execute(() -> {
             try {
@@ -244,18 +314,26 @@ final class OHealthNativePanelBridge implements AutoCloseable {
                 try { saved = saveImage(s.deviceId, data.getByteArray("image")); }
                 catch (Exception imageError) { ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_IMAGE_FAILED error=" + imageError.getClass().getSimpleName()); }
                 String path = saved;
-                var metrics = PanelStats.load(app,loader,settings,data.getString("source"));
                 data.remove("image");
-                data.remove("source");
                 if(data.getBoolean("imageResolved")&&path.isEmpty())app.getSharedPreferences("watchlink_panel_cache_v1",Context.MODE_PRIVATE).edit().remove("image").apply();
                 main.post(() -> {
                     Activity current = ref.get(); if (!valid(current, s)) return;
                     s.watchName = MyDevicesCardCodec.sanitizeDisplayName(data.getString("name")); s.connected = data.getBoolean("connected");
-                    s.data = data; s.metrics = metrics;
+                    s.data = data;
                     s.battery = data.getInt("battery", -1); s.charging = data.getBoolean("charging"); s.loaded = true;
                     if (!path.isEmpty()||data.getBoolean("imageResolved")) s.imagePath = path;
                     repaint(current, s);
                     ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_REFRESHED image=" + !s.imagePath.isEmpty());
+                });
+                if (statusOnly) return;
+                var metrics=PanelStats.load(app,loader,settings,owner::panelRow);
+                main.post(()->{
+                    Activity current=ref.get();
+                    if (!valid(current,s)) return;
+                    s.metrics=metrics;
+                    var root=s.host.get();
+                    if (root!=null) try { renderCards(current,s,root); }
+                    catch (RuntimeException e) { ProbeLog.info("PANEL_INLINE_RENDER_FAILED"); }
                 });
             } catch (Exception error) { ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_READ_FAILED error=" + error.getClass().getSimpleName()); }
         }); } catch (RejectedExecutionException ignored) {}
@@ -269,7 +347,8 @@ final class OHealthNativePanelBridge implements AutoCloseable {
             for (Field f : toolbars) { Object bar = f.get(a); if (bar != null) bar.getClass().getMethod("setTitle", CharSequence.class).invoke(bar, s.watchName); }
             notifyBeans.invoke(a, Collections.emptyList());
             if (s.loaded) try {
-                new TileDashboard(a,s.watchName,s.imagePath,s.data,s.metrics,settings.getString(PanelLayout.PREF,""),()->openOHealthDeviceTab(a));
+                var root=s.host.get();
+                if (root!=null) renderCards(a,s,root);
             } catch (RuntimeException error) { ProbeLog.info("PANEL_DASHBOARD_FAILED error="+error.getClass().getSimpleName()); }
         } catch (Exception error) { ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_RENDER_FAILED error=" + error.getClass().getSimpleName()); fallback(a, s); }
     }
@@ -352,6 +431,7 @@ final class OHealthNativePanelBridge implements AutoCloseable {
     private void finishSessions() { for (var e : new ArrayList<>(sessions.entrySet())) { e.getValue().cancelled = true; if (!e.getKey().isFinishing()) e.getKey().finish(); } sessions.clear(); }
     @Override public synchronized void close() {
         closed=true; ready=false; worker.shutdownNow();
+        if (listening) try { app.unregisterReceiver(chargeReceiver); } catch (RuntimeException ignored) {}
         if(settings!=null)try{settings.unregisterOnSharedPreferenceChangeListener(preferenceListener);}catch(RuntimeException ignored){}
         main.removeCallbacksAndMessages(null);
         // Finish projected activities before restoring the host's original callbacks.

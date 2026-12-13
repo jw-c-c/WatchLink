@@ -14,6 +14,19 @@ final class HealthDeviceSource implements AutoCloseable {
     private BroadcastReceiver receiver;private volatile boolean closed;
     HealthDeviceSource(Context a,Executor e,HostSettings s,HealthWatchStatusCollector c,HealthWatchImageResolver i){app=a;worker=e;settings=s;collector=c;images=i;}
     private boolean allowed(){return settings!=null&&(settings.isHealthDeviceEnabled()||settings.isHealthNativePanelEnabled());}
+    static final String CHARGE_CHANGED=HealthDeviceWire.ACTION+".CHARGE_CHANGED";
+    private volatile Boolean lastCharge;
+    void chargeChanged(boolean charging) {
+        Boolean prior=lastCharge;
+        lastCharge=charging;
+        if (closed || prior==null || prior==charging || !settings.isHealthNativePanelEnabled()) return;
+        // Invalidation only. The panel authenticates and re-requests the current device snapshot.
+        try {
+            app.sendBroadcast(new Intent(CHARGE_CHANGED).setPackage(HealthSyncConfig.OHEALTH)
+                    .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY),null,
+                    android.app.BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+        } catch (RuntimeException ignored) {}
+    }
     void install(){receiver=new BroadcastReceiver(){@Override public void onReceive(Context context,Intent intent){
         if(closed||!allowed()||!HealthDeviceWire.ACTION.equals(intent.getAction())||!HealthSyncConfig.OHEALTH.equals(getSentFromPackage()))return;
         try{if(getSentFromUid()!=app.getPackageManager().getApplicationInfo(HealthSyncConfig.OHEALTH,0).uid)return;}catch(Exception unavailable){return;}
@@ -23,8 +36,8 @@ final class HealthDeviceSource implements AutoCloseable {
             value.putString("identity", s.identity().healthId());
             value.putString("deviceId", s.identity().cardId());
             if (extras.getBoolean("panel") && settings.isHealthNativePanelEnabled()) try {
+                lastCharge=s.charging();
                 WatchCurve.attach(app,s.identity().cardId(),value);
-                if (settings.panelDataEnabled()) value.putString("source", HuaweiHealthReader.panelSource(app,s.rawMac()));
             } catch (Exception unavailable) { io.github.watchlink.alarm.probe.ProbeLog.info("PANEL_SOURCE_UNAVAILABLE"); }
             value.putString("name",s.watchName().substring(0,Math.min(100,s.watchName().length())));value.putString("model",s.deviceModel());value.putBoolean("connected",s.connected());value.putInt("battery",s.batteryPercent());value.putBoolean("charging",s.charging());value.putLong("updated",s.updatedAtMs());
             var icon=images.resolveForWatch(s.productType(),s.hiLinkDeviceId(),s.deviceModel(),s.deviceSubModelId(),s.watchName());if(icon!=null&&icon.valid())value.putByteArray("image",icon.pngBytes());

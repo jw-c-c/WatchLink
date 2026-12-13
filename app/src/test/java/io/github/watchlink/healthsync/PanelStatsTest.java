@@ -6,38 +6,43 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PanelStatsTest {
-    @Test public void mainSleepExcludesAwakeAndLaterNap() {
-        var p=new Properties();
-        var day=LocalDate.of(2026,1,1);
-        long t=day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli();
-        PanelStats.merge(p,List.of(
-                new SyncRecord(5,t,t+3600000,3,0,0,0,"UTC"),
-                new SyncRecord(5,t+3600000,t+4200000,2,0,0,0,"UTC"),
-                new SyncRecord(5,t+4200000,t+6000000,4,0,0,0,"UTC"),
-                new SyncRecord(5,t+43200000,t+44400000,6,0,0,0,"UTC")),day);
-        assertEquals("1 小时 30 分钟",PanelStats.format(p,HealthSyncConfig.BASIC,t+45000000).get("sleep"));
+    @Test public void signedInAccountOnlyAndNoDayDoubleCounting() {
+        long now=Instant.parse("2026-01-01T17:00:00Z").toEpochMilli();
+        var values=PanelStats.read((kind,sql,args)->{
+            assertEquals("account",args[0]);
+            assertTrue(sql.startsWith("SELECT "));
+            assertTrue(sql.contains("ssoid=?"));
+            if (sql.contains("DBSportDataStat")) {
+                assertEquals("20260102",args[1]);
+                assertTrue(sql.contains("ORDER BY sport_mode DESC"));
+                return new long[]{1034,52100};
+            }
+            if (sql.contains("DBSleepDayStat")) return new long[]{now-5000,433};
+            if (sql.contains("DBHeartRate")) return new long[]{now-2000,68};
+            if (sql.contains("DBStressTable")) return new long[]{now,32};
+            if (sql.contains("DBBloodOxygenSaturation")) return new long[]{now,98};
+            throw new AssertionError(sql);
+        },"account",Set.of("steps","kcal","sleep","heart","stress","oxygen"),now,ZoneId.of("Asia/Shanghai"));
+        assertEquals("1034 步",values.get("steps"));
+        assertEquals("52 千卡",values.get("kcal"));
+        assertEquals("7 小时 13 分钟",values.get("sleep"));
+        assertEquals("68 次/分",values.get("heart"));
+        assertEquals("32 分",values.get("stress"));
+        assertEquals("98%",values.get("oxygen"));
     }
-    @Test public void orderAndVisibilitySurviveMissingAndDuplicateKeys() {
+    @Test public void hiddenCardsAreNotQueriedAndInvalidSamplesAreNotShown() {
+        long now=1700000000000L;
+        assertTrue(PanelStats.read((kind,sql,args)->{
+            if (sql.contains("DBHeartRate")) return new long[]{now-9L*86400000,80};
+            if (sql.contains("DBBloodOxygenSaturation")) return new long[]{now,101};
+            throw new AssertionError(sql);
+        },"account",Set.of("heart","oxygen"),now,ZoneOffset.UTC).isEmpty());
+    }
+    @Test public void orderAndVisibilitySurviveDuplicates() {
         assertTrue(PanelLayout.parse(null).stream().allMatch(PanelLayout::visible));
         var cards=PanelLayout.parse("battery,-steps,steps,obsolete");
         assertEquals(7,cards.size());
         assertEquals("battery",cards.get(0).encode());
         assertEquals("-steps",cards.get(1).encode());
-    }
-    @Test public void latestOnlyNoMinuteDoubleCountNoStaleDayOrRevokedData() {
-        var p=new Properties();
-        var date=LocalDate.of(2026,1,1);
-        var zone=ZoneId.systemDefault();
-        long time=date.atStartOfDay(zone).toInstant().toEpochMilli();
-        PanelStats.merge(p,List.of(
-            new SyncRecord(1,time,time+120000,350,240,12340,0,zone.getId()),
-            new SyncRecord(12,time,time+60000,100,80,900,0,zone.getId()),
-            new SyncRecord(3,time+300,time+301,97,0,0,3,zone.getId()),
-            new SyncRecord(3,time+200,time+201,98,0,0,3,zone.getId())),date);
-        var v=PanelStats.format(p,HealthSyncConfig.ALL,time+120000);
-        assertEquals("350 步",v.get("steps"));
-        assertEquals("12 千卡",v.get("kcal"));
-        assertEquals("97%",v.get("oxygen"));
-        assertTrue(PanelStats.format(p,HealthSyncConfig.BASIC,date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()).isEmpty());
     }
 }

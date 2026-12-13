@@ -83,7 +83,7 @@ final class OHealthUiBridge implements AutoCloseable {
     private boolean feature(String key){return !closed&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false)&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,key,false);}
     synchronized void installEarly() {
         if (closed || nativePanel != null) return;
-        nativePanel = new OHealthNativePanelBridge(module,loader,app,settings);
+        nativePanel = new OHealthNativePanelBridge(module,loader,app,settings,this);
         try { nativePanel.installEarly(); }
         catch (Throwable e) { nativePanel.unavailable(); ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_UNAVAILABLE error="+e.getClass().getSimpleName()); }
         ecgPage=new OHealthEcgBridge(module,loader,app,settings,this);
@@ -287,6 +287,44 @@ final class OHealthUiBridge implements AutoCloseable {
     }
     private List<?> read(int table,long start,long end,String account,boolean sleepSources,String recordId) throws Exception {return read(table,start,end,account,sleepSources,recordId,false);}
     private List<?> read(int table,long start,long end,String account,boolean sleepSources,String recordId,boolean latest) throws Exception {
+        return read(table,start,end,account,sleepSources,recordId,latest,false);
+    }
+
+    long[] panelRow(String kind,String uid,long now) throws Exception {
+        int table=switch(kind) {
+            case "activity" -> 1002;
+            case "sleep" -> 1052;
+            case "heart" -> 1008;
+            case "oxygen" -> 1014;
+            case "stress" -> 1017;
+            default -> throw new IllegalArgumentException();
+        };
+        var day=java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        long start=day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        boolean activity=table==1002, sleep=table==1052;
+        var rows=read(table,activity?start:sleep?start-8L*86400000:0,activity?start:now,uid,
+                false,null,!activity && !sleep,true);
+        if (activity) {
+            if (rows.size()!=1) return null;
+            return new long[]{number(rows.get(0),"getTotalSteps"),number(rows.get(0),"getTotalCalories")};
+        }
+        long[] latest=null;
+        for (Object row:rows) {
+            if (!uid.equals(HostDatabase.call(row,"getSsoid"))) continue;
+            long time=number(row,sleep?"getSleepOutTime":"getDataCreatedTimestamp");
+            long value=number(row,switch(table) {
+                case 1052 -> "getTotalSleepTime";
+                case 1008 -> "getHeartRateValue";
+                case 1014 -> "getBloodOxygenSaturationValue";
+                default -> "getStressValue";
+            });
+            if (value>0 && time<=now && time>=now-8L*86400000 && (latest==null || time>latest[0]))
+                latest=new long[]{time,value};
+        }
+        return latest;
+    }
+
+    private List<?> read(int table,long start,long end,String account,boolean sleepSources,String recordId,boolean latest,boolean panel) throws Exception {
         Class<?> option=Class.forName("com.heytap.databaseengine.option.DataReadOption",false,loader);
         Object request=option.getConstructor().newInstance();
         HostDatabase.call(request,"setSsoid",new Class<?>[]{String.class},account);
@@ -294,6 +332,11 @@ final class OHealthUiBridge implements AutoCloseable {
         HostDatabase.call(request,"setEndTime",new Class<?>[]{long.class},end);
         HostDatabase.call(request,"setDataTable",new Class<?>[]{int.class},table);
         HostDatabase.call(request,"setGroupUnitType",new Class<?>[]{int.class},0);
+        if(panel && table==1002) {
+            HostDatabase.call(request,"setReadSportMode",new Class<?>[]{int.class},-2);
+            HostDatabase.call(request,"setGroupUnitType",new Class<?>[]{int.class},4);
+            HostDatabase.call(request,"setAggregateType",new Class<?>[]{int.class},108);
+        }
         if(latest){
             HostDatabase.call(request,"setCount",new Class<?>[]{int.class},1);
             HostDatabase.call(request,"setSortOrder",new Class<?>[]{int.class},1);
@@ -311,7 +354,7 @@ final class OHealthUiBridge implements AutoCloseable {
         if(table==1001)HostDatabase.call(request,"setAggregateType",new Class<?>[]{int.class},103);
         Object api=Class.forName("com.heytap.databaseengine.api.SportHealthDataAPI",false,loader).getMethod("getInstance").invoke(null);
         Object result=HostDatabase.call(api,"readSportHealthData",new Class<?>[]{option},request);
-        result=HostDatabase.call(result,"timeout",new Class<?>[]{long.class,TimeUnit.class},10L,TimeUnit.SECONDS);
+        result=HostDatabase.call(result,"timeout",new Class<?>[]{long.class,TimeUnit.class},panel?2L:10L,TimeUnit.SECONDS);
         result=HostDatabase.call(result,"blockingFirst");
         int error=((Number)HostDatabase.call(result,"getErrorCode")).intValue();if(error==101005)return List.of();if(error!=0){ProbeLog.info("HEALTH_SYNC_UI_NATIVE_READ_FAILED table="+table+" code="+error);throw new IllegalStateException("OPPO_READ_FAILED");}
         Object rows=HostDatabase.call(result,"getObj"); return rows instanceof List<?> list?list:List.of();

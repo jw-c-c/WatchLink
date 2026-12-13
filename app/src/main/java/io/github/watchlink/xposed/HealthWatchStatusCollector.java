@@ -1,6 +1,7 @@
 package io.github.watchlink.xposed;
 
 import android.content.BroadcastReceiver;
+import io.github.watchlink.setup.WatchLinkPrefs.WatchInterval;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -47,7 +48,18 @@ final class HealthWatchStatusCollector {
     /** Exact 1/8 getBattery TLV payload verified from Health Lnak.b (tag 0x01, len 0x00). */
     static final byte[] BATTERY_QUERY_PAYLOAD = new byte[]{0x01, 0x00};
 
-    private static final long BATTERY_STALE_MS = 60_000L;
+    private volatile long batteryStaleMs=60_000L;
+    void configureIntervals(HostSettings settings) {
+        batteryStaleMs=settings.intervalMs(WatchInterval.BATTERY);
+        charge.configure(settings.intervalMs(WatchInterval.CHARGE),settings.intervalMs(WatchInterval.UNPLUG));
+        if (installed && monitorQuery!=null && cachedCharging) {
+            try { worker.execute(()->{
+                if (!installed) return;
+                refreshAndNotify(true);
+                scheduleCheck();
+            }); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
+        }
+    }
     private static final long BATTERY_QUERY_COOLDOWN_MS = 2_500L;
     private static final long BATTERY_QUERY_WAIT_MS = 1_200L;
 
@@ -278,7 +290,7 @@ final class HealthWatchStatusCollector {
             long nowWall = System.currentTimeMillis();
             boolean stale = cachedBattery < 0
                     || lastUpdatedAtMs <= 0L
-                    || (nowWall - lastUpdatedAtMs) >= BATTERY_STALE_MS;
+                    || (nowWall - lastUpdatedAtMs) >= batteryStaleMs;
             if (forceQuery || stale) {
                 queryBatteryDirectAndAwait(mac, forceQuery);
             }

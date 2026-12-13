@@ -1686,6 +1686,42 @@ private fun LazyListScope.myDevicesPage(
             }
         }
     }
+    item("watch-poll-intervals") {
+        SectionTitle("手表状态检查间隔（秒）")
+        Card(Modifier.fillMaxWidth()) {
+            listOf(
+                Triple(WatchLinkPrefs.WatchInterval.BATTERY, "电量检查", "刷新状态时，电量记录超过此时间才主动查询"),
+                Triple(WatchLinkPrefs.WatchInterval.CHARGE, "充电检查", "未充电时，状态刷新事件触发查询的最小间隔"),
+                Triple(WatchLinkPrefs.WatchInterval.UNPLUG, "拔电复查", "仅在已确认充电时定时复查，间隔越短越耗电"),
+            ).forEachIndexed { index, (item, title, help) ->
+                if (index > 0) HorizontalDivider()
+                val current = item.validSeconds(scope?.settings()?.integer(item.key) ?: item.seconds)
+                var input by rememberSaveable(current) { mutableStateOf(current.toString()) }
+                var saving by remember { mutableStateOf(false) }
+                var notice by remember { mutableStateOf("") }
+                val seconds = input.toIntOrNull()
+                BasicComponent(title = title, summary = "$help。默认 ${item.seconds} 秒。$notice")
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextField(value = input, onValueChange = { raw ->
+                        input = raw.filter { it in '0'..'9' }.take(4)
+                        notice = ""
+                    }, label = "3 ~ 3600 秒", singleLine = true, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    TextButton("默认", { input = item.seconds.toString(); notice = "点保存生效" }, enabled = !saving)
+                    TextButton("保存", {
+                        if (seconds != null) {
+                            saving = true
+                            ModuleScope.writeWatchInterval(item, seconds) { ok ->
+                                notice = if (ok) "已保存" else "保存失败，请检查框架连接"
+                                saving = false
+                            }
+                        }
+                    }, enabled = !saving && scope?.remotePrefsSupported() == true && seconds != null && seconds in 3..3600)
+                }
+            }
+        }
+    }
 }
 
 private fun LazyListScope.wifiPage(

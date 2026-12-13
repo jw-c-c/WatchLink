@@ -13,7 +13,6 @@ import io.github.libxposed.api.XposedModule;
 import io.github.watchlink.BuildConfig;
 import io.github.watchlink.alarm.probe.ProbeLog;
 import io.github.watchlink.healthsync.HealthSyncConfig;
-import io.github.watchlink.healthsync.PanelStats;
 import io.github.watchlink.healthsync.HealthSyncSession;
 import io.github.watchlink.healthsync.HealthSyncControl;
 import io.github.watchlink.healthsync.HostDatabase;
@@ -217,10 +216,7 @@ final class HealthSyncBridge implements AutoCloseable {
             if (automatic && (requested & ~HealthSyncConfig.automaticMask(settings)) != 0) continue;
             activeWindow.set(requested);
             // A new adapter release must revalidate old native rows even if Huawei is unchanged.
-            // A freshly granted panel must receive a snapshot even if an earlier
-            // sync without a panel already verified the same source digest.
-            boolean panel = !single && !historical && HealthSyncConfig.option(settings,HealthSyncConfig.NATIVE_PANEL,false);
-            String key=prefix+window.key()+(panel ? ":tile:"+grant : "");
+            String key=prefix+window.key();
             var checkpoint = SyncWindowCheckpoint.read(prefs, key);
             String known = single ? "" : checkpoint.knownForPull(System.currentTimeMillis());
             try {
@@ -242,8 +238,6 @@ final class HealthSyncBridge implements AutoCloseable {
                 if(writer.changed())changedMask|=requested;
                 if (writer.succeeded()) {
                     HealthSyncConfig.requireEnabled(settings, requested);
-                    if (panel && HealthSyncConfig.option(settings,HealthSyncConfig.NATIVE_PANEL,false))
-                        PanelStats.save(app, grant, account, result.batch());
                     // A single-heart diagnostic writes just one sample from the source window.
                     if (!single) SyncWindowCheckpoint.verified(result.digest(), System.currentTimeMillis()).save(prefs, key);
                     changed++;

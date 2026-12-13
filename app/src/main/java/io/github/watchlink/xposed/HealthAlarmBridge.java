@@ -201,6 +201,7 @@ final class HealthAlarmBridge extends BroadcastReceiver {
         HealthWatchStatusCollector watchStatus = new HealthWatchStatusCollector(app, worker, readiness, sender);
         watchStatus.setChangeListener(snap -> {
             pushWatchStatusToMyDevices(snap, false);
+            if (healthDeviceSource!=null && snap!=null) healthDeviceSource.chargeChanged(snap.charging());
             if (liveBridge != null && snap != null) liveBridge.onWatchConnectionObserved(snap.connected());
             HealthDisconnectNotificationBridge stage = disconnectNotifyBridge;
             if (stage != null && snap != null) {
@@ -214,6 +215,8 @@ final class HealthAlarmBridge extends BroadcastReceiver {
             }
         });
         watchStatusCollector = watchStatus;
+        settings.onIntervalChanged(()->watchStatus.configureIntervals(settings));
+        watchStatus.configureIntervals(settings);
         watchStatus.install(installer, symbols, sdkObserverReady);
         healthDeviceSource=new HealthDeviceSource(app,worker,settings,watchStatus,watchImageResolver);healthDeviceSource.install();
         installVoiceDiagnostics(installer);
@@ -469,6 +472,7 @@ final class HealthAlarmBridge extends BroadcastReceiver {
         if(healthDeviceSource!=null){healthDeviceSource.close();healthDeviceSource=null;}
         if(watchImageResolver!=null){watchImageResolver.close();watchImageResolver=null;}
         if (watchStatusCollector != null) {
+            settings.onIntervalChanged(null);
             try { watchStatusCollector.close(); } catch (RuntimeException ignored) {}
             watchStatusCollector = null;
         }

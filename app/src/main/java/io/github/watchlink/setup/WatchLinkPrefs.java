@@ -2,6 +2,17 @@ package io.github.watchlink.setup;
 
 /** Shared RemotePreferences group and keys used across WatchLink UI, Clock, Calendar, and Health. */
 public final class WatchLinkPrefs {
+    public enum WatchInterval {
+        BATTERY("watch_battery_seconds",60), CHARGE("watch_charge_seconds",15), UNPLUG("watch_unplug_seconds",15);
+        public final String key;
+        public final int seconds;
+        WatchInterval(String key,int seconds) { this.key=key; this.seconds=seconds; }
+        public int validSeconds(int value) { return value>=3 && value<=3600 ? value : seconds; }
+        public static boolean matches(String key) {
+            for (var item:values()) if (item.key.equals(key)) return true;
+            return false;
+        }
+    }
     public static final String KEY_NOTIFY_REMOVAL_SYNC_ENABLED = "notify_removal_sync_enabled";
     public static final String GROUP = "watchlink_settings_v1";
     public static final String KEY_TIMER_ENABLED = "countdown_enabled";

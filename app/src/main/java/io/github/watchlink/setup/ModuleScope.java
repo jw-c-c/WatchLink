@@ -633,6 +633,11 @@ public final class ModuleScope {
         writeRemoteBoolean(key, enabled, callback);
     }
 
+    public static void writeWatchInterval(WatchLinkPrefs.WatchInterval interval,int seconds,Consumer<Boolean> callback) {
+        if (interval.validSeconds(seconds)!=seconds) throw new IllegalArgumentException("Invalid interval");
+        writeRemoteInt(interval.key,seconds,callback);
+    }
+
     private static void writeRemoteInt(String key, int value, Consumer<Boolean> callback) {
         worker.execute(() -> {
             listen();

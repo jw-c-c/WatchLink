@@ -216,6 +216,7 @@ final class HealthAlarmBridge extends BroadcastReceiver {
         watchStatus.install(installer, symbols);
         watchStatusCollector = watchStatus;
         healthDeviceSource=new HealthDeviceSource(app,worker,settings,watchStatus,watchImageResolver);healthDeviceSource.install();
+        installVoiceDiagnostics(installer);
         registerMyDevicesPullReceiver();
         settings.onMyDevicesCardChanged(enabled -> worker.execute(() -> {
             if (installed && Boolean.TRUE.equals(enabled) && watchStatusCollector != null) {
@@ -343,6 +344,48 @@ final class HealthAlarmBridge extends BroadcastReceiver {
         } catch (Exception | LinkageError unavailable) {
             ProbeLog.failure("HEALTH_SERVICE_WITNESS_UNAVAILABLE", unavailable);
             return false;
+        }
+    }
+
+    // Health 15.1.4.340 HwVoiceKitManager. Never inspect voice packets or change host results.
+    private void installVoiceDiagnostics(AlarmObserverInstaller installer) {
+        try {
+            var info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+            if (!"15.1.4.340".equals(info.versionName) || info.getLongVersionCode() != 1500104340L) {
+                ProbeLog.info("HEALTH_VOICE_SKIPPED");
+                return;
+            }
+            Class<?> manager = installer.target("kgf");
+            Class<?> device = installer.target("com.huawei.health.devicemgr.business.entity.DeviceInfo");
+            Method receive = installer.method(manager, "getResult", void.class, false, device, byte[].class);
+            Method init = installer.method(manager, "d", void.class, true, List.class);
+            Method state = installer.method(manager, "e", void.class, true, int.class);
+            var engine = manager.getDeclaredField("x");
+            if (engine.getType() != installer.target("bzd") || java.lang.reflect.Modifier.isStatic(engine.getModifiers()))
+                throw new NoSuchFieldException("VoiceKit engine");
+            engine.setAccessible(true);
+            var last = new java.util.concurrent.atomic.AtomicLong(-5000);
+            installer.observeAround("health.voice.receive", receive, chain -> {
+                long now = android.os.SystemClock.elapsedRealtime();
+                long previous = last.get();
+                if (now - previous >= 5000 && last.compareAndSet(previous, now))
+                    ProbeLog.info("HEALTH_VOICE_EVENT");
+                return null;
+            }, (chain, token, result) -> {});
+            installer.observeAround("health.voice.init", init, chain -> {
+                ProbeLog.info("HEALTH_VOICE_INIT");
+                return null;
+            }, (chain, token, result) -> {});
+            installer.observeAround("health.voice.state", state, chain -> {
+                if (Integer.valueOf(1).equals(chain.getArg(0))) {
+                    ProbeLog.info(engine.get(chain.getThisObject()) == null
+                            ? "HEALTH_VOICE_ENGINE_MISSING" : "HEALTH_VOICE_ENGINE_PRESENT");
+                } else ProbeLog.info("HEALTH_VOICE_OTHER_STATE");
+                return null;
+            }, (chain, token, result) -> {});
+            ProbeLog.info("HEALTH_VOICE_READY");
+        } catch (Exception | LinkageError unavailable) {
+            ProbeLog.failure("HEALTH_VOICE_UNAVAILABLE", unavailable);
         }
     }
 

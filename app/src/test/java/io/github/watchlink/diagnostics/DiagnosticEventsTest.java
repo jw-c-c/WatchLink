@@ -5,6 +5,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public final class DiagnosticEventsTest {
+    @Test public void voiceStagesKeepOnlyFixedMarkers() {
+        for (String stage : "READY SKIPPED UNAVAILABLE EVENT INIT ENGINE_MISSING ENGINE_PRESENT OTHER_STATE".split(" ")) {
+            String event = "HEALTH_VOICE_" + stage;
+            assertEquals(event, DiagnosticEvents.event(event + " audio=private text=private device=private"));
+        }
+    }
+
     @Test public void notificationRemovalStagesIdentifyDingTalkWithoutExportingNotificationIdentity() {
         for (String event : new String[]{"HEALTH_NOTIFY_REMOVAL_CAPTURED", "HEALTH_NOTIFY_REMOVAL_SOURCE_REMOVED",
                 "HEALTH_NOTIFY_REMOVAL_SUBMITTED"}) {

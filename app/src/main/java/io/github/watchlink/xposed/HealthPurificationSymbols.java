@@ -44,6 +44,33 @@ record HealthPurificationSymbols(Main main, String monitor, Telemetry telemetry,
     static final String DRINK = "com.huawei.health.util.DrinkWaterWidgetWorkManager";
     static final String XIAOMI = "com.huawei.health.ui.notification.utils.XiaomiWidgetWorkManager";
 
+    // 15.1.4.340 HealthApplication.onTrimMemory tests e(60000) before exit and a(600000) before cleanup.
+    static Main legacyMain(Class<?> base) throws ReflectiveOperationException {
+        Main result = new Main("a", "vC_", "e");
+        requireStatic(base, result.activities, Activity[].class);
+        requireStatic(base, result.idle, boolean.class, long.class);
+        requireStatic(base, result.recentlyUsed, boolean.class, long.class);
+        return result;
+    }
+
+    static String legacyMonitor(Class<?> type) throws ReflectiveOperationException {
+        for (String name : java.util.List.of("a", "b", "e")) {
+            var method = HostContract.declaredInstance(type, name, name.equals("a") ? boolean.class : void.class);
+            if (!Modifier.isPrivate(method.getModifiers())) throw new NoSuchMethodException(name);
+        }
+        HostContract.declaredInstance(type, "installMonitor", void.class, Context.class);
+        HostContract.declaredInstance(type, "uninstallMonitor", void.class, Context.class);
+        return "a";
+    }
+
+    static String legacyAuto(Class<?> type) throws ReflectiveOperationException {
+        for (String name : java.util.List.of("a", "b", "c")) {
+            if (!Modifier.isPrivate(HostContract.declaredInstance(type, name, boolean.class).getModifiers()))
+                throw new NoSuchMethodException(name);
+        }
+        return "b";
+    }
+
     static Main main(Class<?> base) throws ReflectiveOperationException {
         return unique(HEALTH_17010330.main, HEALTH_17011300.main, s -> {
             requireStatic(base, s.activities, Activity[].class);

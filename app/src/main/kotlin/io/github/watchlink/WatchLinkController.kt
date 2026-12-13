@@ -110,7 +110,7 @@ internal object WatchLinkController {
             while (true) {
                 val activeTest = ui.healthHost?.testState() in setOf(
                     "SENDING", "SENT", "SENT_DIRECT", "SERVICE_RECEIVED", "OUTBOUND",
-                ) || ui.healthHost?.liveTestState() in setOf("OPENED", "UPDATED")
+                ) || ui.healthHost?.liveTestState() in setOf("OPENED", "UPDATED", "SUMMARY_WAIT")
                 delay(if (activeTest) 1500L else 5000L)
                 refreshAll(forceScope = false)
             }
@@ -540,6 +540,20 @@ internal object WatchLinkController {
                 ModuleScope.inspect()
             }
             ui = ui.copy(scope = scopeView)
+        }
+    }
+
+    fun setLiveSummaryEnabled(enabled: Boolean) {
+        val key = WatchLinkPrefs.KEY_LIVE_SUMMARY
+        if (key in ui.pendingToggles) return
+        ++switchRevision
+        ui = ui.copy(pendingToggles = ui.pendingToggles + (key to enabled), message = null)
+        ModuleScope.writeLiveSummary(enabled) { ok ->
+            ui = ui.copy(
+                scope = ModuleScope.inspect(),
+                pendingToggles = ui.pendingToggles - key,
+                message = if (ok) null else "摘要开关保存失败，请检查 LSPosed 连接",
+            )
         }
     }
 

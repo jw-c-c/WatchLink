@@ -470,6 +470,7 @@ internal fun WatchLinkScreen(
     onCalendarEnable: (Boolean) -> Unit,
     onTimerOption: (String, Boolean) -> Unit,
     onLiveWindowEnable: (Boolean) -> Unit,
+    onLiveSummaryEnable: (Boolean) -> Unit,
     onGameFlashbackEnable: (Boolean) -> Unit,
     onGameFlashbackLeadSec: (Int) -> Unit,
     onPurificationSwitches: (List<String>, Boolean) -> Unit,
@@ -593,6 +594,7 @@ internal fun WatchLinkScreen(
                             WatchLinkPage.LIVE -> livePage(
                                 state = state,
                                 onLiveWindowEnable = onLiveWindowEnable,
+                                onLiveSummaryEnable = onLiveSummaryEnable,
                                 onGameFlashbackEnable = onGameFlashbackEnable,
                                 onGameFlashbackLeadSec = onGameFlashbackLeadSec,
                                 onRequestUmsScope = onRequestUmsScope,
@@ -870,6 +872,7 @@ private fun CalendarReminderCard(
 private fun LazyListScope.livePage(
     state: WatchLinkUiState,
     onLiveWindowEnable: (Boolean) -> Unit,
+    onLiveSummaryEnable: (Boolean) -> Unit,
     onGameFlashbackEnable: (Boolean) -> Unit,
     onGameFlashbackLeadSec: (Int) -> Unit,
     onRequestUmsScope: () -> Unit,
@@ -897,18 +900,14 @@ private fun LazyListScope.livePage(
         Card(Modifier.fillMaxWidth()) {
             SwitchRow("同步流体云与实况通知", liveSummary, liveEnabled, state.canToggleLiveWindow, onLiveWindowEnable)
             HorizontalDivider()
-            var saving by remember { mutableStateOf(false) }
-            var failed by remember { mutableStateOf(false) }
-            val summary = scope?.settings()?.toggle(WatchLinkPrefs.KEY_LIVE_SUMMARY) == true
+            val key = WatchLinkPrefs.KEY_LIVE_SUMMARY
             SwitchRow(
                 "流体云摘要发到手表通知中心（实验性）",
-                if (failed) "保存失败，请检查 LSPosed 连接"
-                else "仅基础通道。开启上方同步后，额外发送静默摘要，可能含取件码。同一卡片半小时内最多一次。实况窗测试改发单条通知。",
-                summary, scope?.remotePrefsSupported() == true && !saving,
-            ) { value ->
-                saving = true
-                ModuleScope.writeLiveSummary(value) { ok -> failed = !ok; saving = false }
-            }
+                "仅基础通道。开启上方同步后，配送状态和预计时间等重要变化优先发，细微变化合并。可能含取件码，手表可能保留多条通知。",
+                state.pendingToggles[key] ?: (scope?.settings()?.toggle(key) == true),
+                scope?.remotePrefsSupported() == true && key !in state.pendingToggles,
+                onLiveSummaryEnable,
+            )
             ExpandableSection(visible = needsUmsScope) {
                 HorizontalDivider()
                 if (scope?.requestPending() == true) {
@@ -1916,7 +1915,7 @@ private fun LazyListScope.diagnosticsPage(
     val testState = health?.testState() ?: "IDLE"
     val testRunning = testState in setOf("SENDING", "SENT", "SENT_DIRECT", "SERVICE_RECEIVED", "OUTBOUND")
     val liveTestState = health?.liveTestState() ?: "IDLE"
-    val liveTestRunning = liveTestState in setOf("OPENED", "UPDATED")
+    val liveTestRunning = liveTestState in setOf("OPENED", "UPDATED", "SUMMARY_WAIT")
 
     item("test-title") { SectionTitle("功能测试") }
     item("test-card") {
@@ -1944,7 +1943,7 @@ private fun LazyListScope.diagnosticsPage(
                 } else {
                     if (liveTestState == "IDLE" && health.liveWatchSupport() == "SUPPORTED_BASIC"
                         && state.scope?.settings()?.toggle(WatchLinkPrefs.KEY_LIVE_SUMMARY) == true)
-                        "发送一条模拟配送静默通知，请在手表通知中心查看。" else
+                        "模拟配送从 35% 更新到 80%，间隔 6 秒，请查看手表通知中心。" else
                     liveTestStateSummary(liveTestState, health.liveDispatchMode())
                 },
                 endActions = {
@@ -2572,7 +2571,8 @@ private fun liveDiagnosticsText(health: HealthHostControl.Reply?): String {
 
 private fun liveTestStateSummary(state: String, mode: String): String = when (state) {
     "IDLE" -> "发送模拟配送实况窗（35% 弹窗 → 6 秒静默更新至 80% → 14 秒关闭）。"
-    "SUMMARY_SENT" -> "已向华为运动健康提交一条静默测试通知，请查看手表通知中心。"
+    "SUMMARY_WAIT" -> "已提交 35% 摘要，6 秒后更新到 80%。"
+    "SUMMARY_SENT" -> "已提交两次静默摘要，请查看手表通知中心是否更新为 80%。"
     "OPENED" -> "已提交 35% 模拟实况窗（${dispatchModeText(mode)}），6 秒后更新…"
     "UPDATED" -> "已提交 80% 静默更新，即将自动关闭…"
     "CLOSED" -> "已提交测试实况窗关闭请求（${dispatchModeText(mode)}）。"
@@ -2959,6 +2959,7 @@ private fun LazyListScope.purificationPage(
     val config = state.purification
     val canSave = state.scope?.remotePrefsSupported() == true && !state.purificationSaving
     val healthVersion = state.checks?.healthVersion
+    val legacy15 = healthVersion == HealthPurificationConfig.LEGACY_VERSION
     val versionMismatch = healthVersion != null && healthVersion != HealthPurificationConfig.VERIFIED_HEALTH_VERSION
     val allEnabled = config.allSwitchesEnabled()
     val anyEnabled = config.anySwitchEnabled()
@@ -2990,7 +2991,9 @@ private fun LazyListScope.purificationPage(
             }
             if (versionMismatch) {
                 HorizontalDivider()
-                BasicComponent(title = "版本提示", summary = "当前运动健康 $healthVersion 与实测基线 ${HealthPurificationConfig.VERIFIED_HEALTH_VERSION} 不同，将按接口逐项检查兼容")
+                BasicComponent(title = "版本提示", summary = if (legacy15)
+                    "15.1.4.340 已核对闲置判断、性能监控、WebView 预加载和自动更新入口。周期调度不匹配，保留原生计步与同步。实际效果待验证。"
+                    else "当前运动健康 $healthVersion 与实测基线 ${HealthPurificationConfig.VERIFIED_HEALTH_VERSION} 不同，将按接口逐项检查兼容")
             }
             if (!canSave && !state.purificationSaving) {
                 HorizontalDivider()
@@ -3021,7 +3024,8 @@ private fun LazyListScope.purificationPage(
     }
 
     val overheadSummary = buildString {
-        append("停用性能/ANR 监控、日志上传、广告预加载及自动更新检查")
+        append(if (legacy15) "停用性能监控、设备诊断接收、WebView 预加载和自动更新服务检查，保留手动更新"
+            else "停用性能/ANR 监控、日志上传、广告预加载及自动更新检查")
         if (config.overheadPartial()) append("（当前仅部分旧项生效，重新开关可同步全部）")
     }
 
@@ -3038,12 +3042,12 @@ private fun LazyListScope.purificationPage(
             HorizontalDivider()
             SwitchRow(
                 title = "精简后台周期任务",
-                summary = "暂停手机计步与闲置小组件任务，隐藏步数及状态栏通知开启提示，保留手表同步",
+                summary = if (legacy15) "此版本仅尝试隐藏部分提示，不调整计步、云同步或账号刷新间隔" else "暂停手机计步与闲置小组件任务，隐藏步数及状态栏通知开启提示，保留手表同步",
                 checked = config.throttlePeriodic(),
                 enabled = canSave,
                 onCheckedChange = { onSwitches(listOf(HealthPurificationConfig.THROTTLE_PERIODIC), it) },
             )
-            ExpandableSection(visible = config.throttlePeriodic()) {
+            ExpandableSection(visible = config.throttlePeriodic() && !legacy15) {
                 HorizontalDivider()
                 PurificationHoursField(
                     title = "后台云同步间隔（小时）",

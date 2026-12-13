@@ -61,6 +61,46 @@ public class HealthPurificationSymbolsTest {
         assertThrows(NoSuchMethodException.class, () -> monitor(AmbiguousMonitor.class));
     }
 
+    private static class LegacyBase {
+        static boolean a(long ms) { return false; }
+        static boolean e(long ms) { return true; }
+        static Activity[] vC_() { return null; }
+    }
+    private static class LegacyUpdate {
+        private boolean a() { return true; }
+        private boolean b() { return true; }
+        private boolean c() { return true; }
+    }
+    @Test public void legacyMappingsRequireTheirOwnAbi() throws Exception {
+        assertEquals(new Main("a","vC_","e"), legacyMain(LegacyBase.class));
+        assertEquals("b", legacyAuto(LegacyUpdate.class));
+        assertThrows(NoSuchMethodException.class, () -> legacyMain(NewBase.class));
+        assertThrows(NoSuchMethodException.class, () -> legacyAuto(AmbiguousMonitor.class));
+        assertThrows(NoSuchMethodException.class, () -> legacyMonitor(LegacyUpdate.class));
+    }
+
+    @Test public void verifiesHealth1514340CallSites() throws Exception {
+        String path = System.getenv("WATCHLINK_HEALTH15_APK");
+        org.junit.Assume.assumeTrue(path != null);
+        try (var apk = new ZipFile(path)) {
+            var base = dex(apk, "classes.dex");
+            String trim = references(base, "com.huawei.health.HealthApplication", "onTrimMemory(I)V");
+            int guard = trim.indexOf("HealthApplication;->e(J)Z");
+            int exit = trim.indexOf("Process;->killProcess(I)V");
+            assertTrue(guard >= 0 && guard < exit && exit < trim.indexOf("HealthApplication;->a(J)Z"));
+            check(base, "com.huawei.haf.application.BaseApplication", "vC_()[Landroid/app/Activity;", "ActivityStatusMonitor;");
+            String monitor = "health.compact.a.HealthDfxMonitorMgr";
+            check(base, monitor, "installMonitor(Landroid/content/Context;)V", "->b()V", "->e()V");
+            check(base, monitor, "e()V", "HealthDfxMonitorMgr;->a()Z", "APMS;->start(");
+            check(base, monitor, "b()V", "HealthDfxMonitorMgr;->a()Z", "APMS;->enableCollection(");
+            check(base, "com.huawei.haf.dynamic.DynamicResourcesLoader", "c(Landroid/content/Context;)V", "preloadWebViewResources");
+            var sdk = dex(apk, "classes5.dex");
+            check(sdk, UPDATE_SERVICE, "b()Z", "handleAppAutoUpdateAction");
+            check(sdk, UPDATE_SERVICE, "c()Z", "handleAppManualUpdateAction");
+            check(sdk, UPDATE_SERVICE, "a()Z", "MIN_PHONE_BATTERY_LEVEL");
+        }
+    }
+
     @Test public void verifiesHealth17011300CallSites() throws Exception {
         verify(HealthApkFixtures.health17011300(), HEALTH_17011300);
     }

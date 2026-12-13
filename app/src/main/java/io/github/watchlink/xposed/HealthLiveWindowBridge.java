@@ -16,6 +16,7 @@ import io.github.watchlink.alarm.probe.SenderVerifier;
 import io.github.watchlink.alarm.probe.TargetProfile;
 import io.github.watchlink.live.GameReviveCoordinator;
 import io.github.watchlink.live.LiveWindowPayload;
+import io.github.watchlink.live.LiveSummaryGate;
 import io.github.watchlink.live.LiveDeliveryRefresh;
 import io.github.watchlink.live.LiveWindowTracker;
 import io.github.watchlink.live.LiveWindowFlush;
@@ -227,6 +228,7 @@ final class HealthLiveWindowBridge {
                     settings.isNotifySilentFocusEnabled(),
                     settings.isNotifySilentGameEnabled());
             if (!Boolean.TRUE.equals(enabled)) {
+                clearSummaries();
                 closeGroupLocked(false);
             }
         }));
@@ -297,6 +299,7 @@ final class HealthLiveWindowBridge {
         if (!installed) return;
         boolean changed = watchConnected == null || watchConnected != connected;
         watchConnected = connected;
+        if (!connected) clearSummaries();
         if (changed && iconSync != null) iconSync.reset();
         delivery.connection(connected, SystemClock.elapsedRealtime());
         if (connected) {
@@ -419,6 +422,7 @@ final class HealthLiveWindowBridge {
         String target = readiness == null ? null : readiness.connectedToken();
         if (target == null || "UNSUPPORTED".equals(support)) { scheduleDelivery(); return; }
         if (deliveryDevice != null && !deliveryDevice.equals(target)) {
+            clearSummaries();
             cardJournal.requireRecovery(deliveryDevice);
             // A queued close belongs to the old watch. Its durable identity will follow that watch.
             delivery.clear();
@@ -438,10 +442,10 @@ final class HealthLiveWindowBridge {
             var identity = io.github.watchlink.live.LiveCardJournal.Card.of(target, attempt.payload());
             boolean closing = attempt.payload().operation() == LiveWindowPayload.OP_CLOSE;
             // Persist before submitting: a crash after send still leaves the close identity on disk.
-            if (!closing && "SUPPORTED_BASIC".equals(support) && settings.liveSummaryEnabled()
-                    && LiveWindowPayload.SOURCE_UMS.equals(attempt.payload().source())) {
-                notifySummary(attempt.payload(), false);
-            }
+            if ("SUPPORTED_BASIC".equals(support) && settings.liveSummaryEnabled()) {
+                summaryGate.offer(attempt.payload(), now);
+                flushSummaries();
+            } else clearSummaries();
             boolean prepared = closing || cardJournal.beforeOpen(identity);
             String mode = prepared ? dispatchJson(attempt.payload().toSmartEdgeJson()) : "JOURNAL_BLOCKED";
             boolean submitted = isDispatchSuccess(mode);
@@ -528,6 +532,7 @@ final class HealthLiveWindowBridge {
 
     void close() {
         installed = false;
+        clearSummaries();
         if (iconSync != null) iconSync.close();
         receiving = false;
         startupEvents.close();
@@ -563,16 +568,39 @@ final class HealthLiveWindowBridge {
     }
 
     private volatile HealthDisconnectNotificationBridge summaryTransport;
-    private final io.github.watchlink.live.LiveSummaryGate summaryGate = new io.github.watchlink.live.LiveSummaryGate();
+    private final LiveSummaryGate summaryGate = new LiveSummaryGate();
+    private ScheduledFuture<?> summaryFuture;
+
+    private void clearSummaries() {
+        if (summaryFuture != null) summaryFuture.cancel(false);
+        summaryFuture = null;
+        summaryGate.clear();
+    }
+
+    private void flushSummaries() {
+        if (summaryFuture != null) summaryFuture.cancel(false);
+        summaryFuture = null;
+        if (!installed || !settings.isLiveWindowEnabled() || !settings.liveSummaryEnabled()
+                || readiness == null || deliveryDevice == null || !deliveryDevice.equals(readiness.connectedToken())
+                || !"SUPPORTED_BASIC".equals(readWatchSupport()) || quietMode.getAsBoolean()) {
+            clearSummaries();
+            return;
+        }
+        for (var card : summaryGate.drain(SystemClock.elapsedRealtime())) {
+            if (tracker.isActive(card.stableKey()) && liveAccess != null && liveAccess.allows(card))
+                notifySummary(card);
+        }
+        long delay = summaryGate.delay(SystemClock.elapsedRealtime());
+        if (delay >= 0 && installed) summaryFuture = worker.schedule(this::flushSummaries, delay, TimeUnit.MILLISECONDS);
+    }
 
     void setSummaryTransport(HealthDisconnectNotificationBridge bridge) { summaryTransport = bridge; }
 
     // Use the same local IntegratedServicesReceiver path as phone battery alerts.
     // Do not impersonate the originating app or forward actions and quick-reply handles.
-    private boolean notifySummary(LiveWindowPayload card, boolean test) {
+    private boolean notifySummary(LiveWindowPayload card) {
         HealthDisconnectNotificationBridge transport = summaryTransport;
         if (transport == null || !installed || quietMode.getAsBoolean()) return false;
-        if (!test && !summaryGate.admit(card, SystemClock.elapsedRealtime())) return false;
         int id = card.notificationId();
         long now = System.currentTimeMillis();
         Intent push = new Intent(ACTION_NOTIFICATION_PUSH)
@@ -580,7 +608,7 @@ final class HealthLiveWindowBridge {
                 .putExtra("packagename", BuildConfig.APPLICATION_ID)
                 .putExtra("data_package_name", BuildConfig.APPLICATION_ID)
                 .putExtra("title_type", 3).putExtra("title", card.title())
-                .putExtra("text_type", 1).putExtra("text", card.text().isEmpty() ? card.capsuleContent() : card.text())
+                .putExtra("text_type", 1).putExtra("text", LiveSummaryGate.body(card))
                 .putExtra("data_category", "status").putExtra("data_channel_id", "watchlink_fluid")
                 .putExtra("data_noty_id", id).putExtra("data_extra_noty_key", "watchlink:fluid:" + id)
                 .putExtra("data_extra_noty_when", now).putExtra("data_extra_noty_posttime", now)
@@ -594,6 +622,20 @@ final class HealthLiveWindowBridge {
             ProbeLog.failure("HEALTH_LIVE_SUMMARY_FAILED", unavailable);
             return false;
         }
+    }
+
+    private static LiveWindowPayload testUpdate() {
+        return new LiveWindowPayload(
+                    LiveWindowPayload.SOURCE_TEST,
+                    TEST_STABLE_KEY,
+                    BuildConfig.APPLICATION_ID,
+                    "WatchLink 实况测试",
+                    "模拟骑手即将到达，预计2分钟（测试）",
+                    "模拟配送",
+                    "预计2分钟",
+                    LiveWindowPayload.EVENT_DELIVERY,
+                    80,
+                    LiveWindowPayload.OP_UPDATE);
     }
 
     void startLiveTest() {
@@ -622,8 +664,19 @@ final class HealthLiveWindowBridge {
         if ("SUPPORTED_BASIC".equals(support) && settings.liveSummaryEnabled()) {
             activeTestPayload = null;
             lastSource = LiveWindowPayload.SOURCE_TEST;
-            boolean accepted = notifySummary(open, true);
-            testState = accepted ? "SUMMARY_SENT" : "FAILED";
+            boolean accepted = notifySummary(open);
+            testState = accepted ? "SUMMARY_WAIT" : "FAILED";
+            if (accepted) {
+                String target = readiness.connectedToken();
+                testUpdateFuture = worker.schedule(() -> {
+                    if (!installed || !"SUMMARY_WAIT".equals(testState)) return;
+                    boolean updated = target != null && target.equals(readiness.connectedToken())
+                            && settings.liveSummaryEnabled() && "SUPPORTED_BASIC".equals(readWatchSupport())
+                            && notifySummary(testUpdate());
+                    testState = lastResult = updated ? "SUMMARY_SENT" : "FAILED";
+                    lastDispatchMode = updated ? "SUMMARY" : "FAILED";
+                }, TEST_UPDATE_DELAY_MS, TimeUnit.MILLISECONDS);
+            }
             lastDispatchMode = accepted ? "SUMMARY" : "FAILED";
             lastResult = testState;
             return;
@@ -645,17 +698,7 @@ final class HealthLiveWindowBridge {
 
         testUpdateFuture = worker.schedule(() -> {
             if (!installed || activeTestPayload == null) return;
-            LiveWindowPayload update = new LiveWindowPayload(
-                    LiveWindowPayload.SOURCE_TEST,
-                    TEST_STABLE_KEY,
-                    BuildConfig.APPLICATION_ID,
-                    "WatchLink 实况测试",
-                    "模拟骑手即将到达，预计2分钟（测试）",
-                    "模拟配送",
-                    "预计2分钟",
-                    LiveWindowPayload.EVENT_DELIVERY,
-                    80,
-                    LiveWindowPayload.OP_UPDATE);
+            LiveWindowPayload update = testUpdate();
             String updMode = dispatchJson(update.toSmartEdgeJson());
             lastDispatchMode = updMode;
             if (isDispatchSuccess(updMode)) {

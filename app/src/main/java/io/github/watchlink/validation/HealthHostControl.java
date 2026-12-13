@@ -164,11 +164,11 @@ public final class HealthHostControl {
     private static final Set<String> LIVE_WATCH_SUPPORTS = Set.of(
             "SUPPORTED_LIVE_LEVEL", "SUPPORTED_BASIC", "UNSUPPORTED", "WATCH_DISCONNECTED", "UNKNOWN");
     private static final Set<String> LIVE_RESULTS = Set.of(
-            "NONE", "SUMMARY_SENT", "SUBMITTED", "PENDING_RETRY", "OPENED", "UPDATED", "CLOSED", "WATCH_DISCONNECTED",
+            "NONE", "SUMMARY_WAIT", "SUMMARY_SENT", "SUBMITTED", "PENDING_RETRY", "OPENED", "UPDATED", "CLOSED", "WATCH_DISCONNECTED",
             "UNSUPPORTED_WATCH", "DISABLED", "BG_RESTRICTED", "FAILED");
     private static final Set<String> LIVE_SOURCES = Set.of("NONE", "UMS", "DAEMON", "TEST", "CLOCK_TIMER");
     private static final Set<String> LIVE_TEST_STATES = Set.of(
-            "IDLE", "SUMMARY_SENT", "OPENED", "UPDATED", "CLOSED", "WATCH_UNAVAILABLE", "FAILED");
+            "IDLE", "SUMMARY_WAIT", "SUMMARY_SENT", "OPENED", "UPDATED", "CLOSED", "WATCH_UNAVAILABLE", "FAILED");
     private static final Set<String> SLEEP_WATCH_SUPPORTS = Set.of(
             "SUPPORTED_136", "UNSUPPORTED", "WATCH_DISCONNECTED", "UNKNOWN");
     private static final Set<String> SILENT_PUSH_SUPPORTS = Set.of(

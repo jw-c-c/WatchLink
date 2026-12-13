@@ -47,6 +47,7 @@ final class HealthPurificationBridge implements AutoCloseable {
     private final SharedPreferences.OnSharedPreferenceChangeListener listener;
     volatile boolean closed;
     volatile boolean compatible;
+    volatile boolean legacy15;
     volatile boolean ready;
     volatile Context context;
     volatile Application application;
@@ -156,6 +157,16 @@ final class HealthPurificationBridge implements AutoCloseable {
                     : isAuxiliary ? "aux_" + process.substring(process.indexOf(':') + 1) : "phone";
             local = base.getSharedPreferences(BuildConfig.APPLICATION_ID + ".purification_" + suffix, Context.MODE_PRIVATE);
             config = HealthPurificationPreferences.read(remote, local);
+            if (compatible && !isAuxiliary) {
+                try {
+                    var info = base.getPackageManager().getPackageInfo(HealthPurificationPolicy.PACKAGE, 0);
+                    legacy15 = HealthPurificationConfig.LEGACY_VERSION.equals(info.versionName)
+                            && info.getLongVersionCode() == 1500104340L;
+                } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException error) {
+                    failure("VERSION", error);
+                }
+                if (legacy15) installLegacy15();
+            }
             event(compatible ? "COMPATIBLE" : "UNSUPPORTED_HOST");
         } catch (Exception | LinkageError error) { compatible = false; failure("HOST_CHECK", error); }
     }
@@ -229,10 +240,31 @@ final class HealthPurificationBridge implements AutoCloseable {
     }
     void resumePurificationWork() { if (scheduling != null) scheduling.resume(); }
 
+    // At attachBaseContext the package is authenticated, before onCreate runs.
+    // The 17.x monitor lookup fails before installing hooks on the 15.x declarations.
+    private void installLegacy15() {
+        installMonitors();
+        if (!isMain) return;
+        attempt("LEGACY_PRELOAD", () -> {
+            String loader = "com.huawei.haf.dynamic.DynamicResourcesLoader";
+            var method = method(loader, "c", void.class, Context.class);
+            if (!java.lang.reflect.Modifier.isStatic(method.getModifiers())
+                    || !java.lang.reflect.Modifier.isPublic(method.getModifiers())) throw new NoSuchMethodException();
+            suppress(loader, "c", "legacy.webview.preload", () -> config.trimStartupSdks(), Context.class);
+        });
+        attempt("LEGACY_AUTO_UPDATE", () -> {
+            String service = HealthPurificationSymbols.UPDATE_SERVICE;
+            String auto = HealthPurificationSymbols.legacyAuto(type(service));
+            intercept(service, auto, boolean.class, "legacy.update.auto", chain ->
+                    config.trimStartupSdks() ? false : chain.proceed());
+        });
+    }
+
     private void installMonitors() {
         attempt("MONITORS", () -> {
             String name = "health.compact.a.HealthDfxMonitorMgr";
-            intercept(name, HealthPurificationSymbols.monitor(type(name)), boolean.class, "monitor.allowed", chain ->
+            intercept(name, legacy15 ? HealthPurificationSymbols.legacyMonitor(type(name))
+                    : HealthPurificationSymbols.monitor(type(name)), boolean.class, "monitor.allowed", chain ->
                     config.disableMonitors() ? false : chain.proceed());
             intercept(name, "installMonitor", void.class, "monitor.install", chain -> {
                 monitorInstance = chain.getThisObject();

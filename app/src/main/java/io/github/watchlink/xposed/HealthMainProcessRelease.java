@@ -181,7 +181,8 @@ final class HealthMainProcessRelease implements AutoCloseable {
                 Process.killProcess(Process.myPid());
                 return;
             }
-            var symbols = HealthPurificationSymbols.main(host.type(BASE));
+            var symbols = host.legacy15 ? HealthPurificationSymbols.legacyMain(host.type(BASE))
+                    : HealthPurificationSymbols.main(host.type(BASE));
             boolean backgroundLongEnough = (Boolean) host.method(BASE, symbols.idle(), boolean.class, long.class)
                     .invoke(null, HealthPurificationPolicy.IDLE_MILLIS);
             Object raw = host.method(BASE, symbols.activities(), Activity[].class).invoke(null);

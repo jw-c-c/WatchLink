@@ -127,6 +127,7 @@ internal fun WatchLinkHostScreen(
         onCalendarEnable = WatchLinkController::setCalendarEnabled,
         onTimerOption = WatchLinkController::setTimerOption,
         onLiveWindowEnable = WatchLinkController::setLiveWindowEnabled,
+        onLiveSummaryEnable = WatchLinkController::setLiveSummaryEnabled,
         onGameFlashbackEnable = WatchLinkController::setGameFlashbackEnabled,
         onGameFlashbackLeadSec = WatchLinkController::setGameFlashbackLeadSec,
         onPurificationSwitches = WatchLinkController::setPurificationSwitches,

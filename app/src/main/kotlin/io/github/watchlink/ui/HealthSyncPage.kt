@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.watchlink.healthsync.PanelLayout
 import io.github.watchlink.healthsync.HealthSyncConfig
 import io.github.watchlink.healthsync.HealthSyncControl
 import io.github.watchlink.setup.ModuleScope
@@ -135,14 +136,21 @@ private fun HealthSyncContent(
             )
             if (masterEnabled) {
                 listOf(
-                    Triple(HealthSyncConfig.AUTO, "打开 OPPO 健康主页时自动同步", "先手动同步绑定账号和手表。两端服务运行时，成功后间隔 30 分钟，仅近期活动、心率和睡眠"),
+                    Triple(HealthSyncConfig.AUTO, "打开 OPPO 健康主页时自动同步", "先手动同步绑定账号和手表。两端服务运行时，成功后间隔 30 分钟，默认同步近期活动、心率和睡眠"),
                     Triple(HealthSyncConfig.BACKGROUND, "在 OPPO 健康后台自动同步", "先手动同步绑定。两端服务运行时约每 15 分钟同步近期活动、心率和睡眠。系统冻结进程时会延迟，无需保持 WatchLink 运行"),
-                    Triple(HealthSyncConfig.MANUAL_OXYGEN, "手动导入血氧", "实验性，含历史记录。建议先检查华为接口确认有血氧记录"),
-                    Triple(HealthSyncConfig.MANUAL_STRESS, "手动导入压力", "实验性，保留华为压力分值，不转换为 OPPO 身心状态"),
+                    Triple(HealthSyncConfig.MANUAL_OXYGEN, "允许导入血氧", "实验性，含历史记录。建议先检查华为接口确认有血氧记录"),
+                    Triple(HealthSyncConfig.MANUAL_STRESS, "允许导入压力", "实验性，保留华为压力分值，不转换为 OPPO 身心状态"),
+                    Triple(HealthSyncConfig.AUTO_OXYGEN, "自动同步血氧", "需允许导入血氧，跟随主页或后台自动同步"),
+                    Triple(HealthSyncConfig.AUTO_STRESS, "自动同步压力", "需允许导入压力，跟随主页或后台自动同步"),
                 ).forEach { (key, label, help) ->
                     HorizontalDivider()
+                    val allowed = when (key) {
+                        HealthSyncConfig.AUTO_OXYGEN -> checked(HealthSyncConfig.MANUAL_OXYGEN)
+                        HealthSyncConfig.AUTO_STRESS -> checked(HealthSyncConfig.MANUAL_STRESS)
+                        else -> true
+                    }
                     SwitchRow(title = label, summary = help, checked = checked(key),
-                        enabled = canEdit && !syncing, onCheckedChange = { saveToggle(key, it) })
+                        enabled = allowed && canEdit && !syncing, onCheckedChange = { saveToggle(key, it) })
                 }
             }
             ExpandableSection(visible = saveNotice != null) {
@@ -221,17 +229,51 @@ private fun HealthSyncContent(
             )
             HorizontalDivider()
             SwitchRow(
-                title = "设备空间使用 OPPO 健康半屏面板",
+                title = "设备空间使用 OPPO 健康手表面板",
                 summary = when {
                     !ohealthInstalled -> "未检测到 OPPO 健康"
                     !myDevicesCardEnabled -> "卡片未启用。请到 WatchLink → 设备空间 → 开启「显示手表设备卡片」"
-                    nativePanelEnabled -> "点击控制中心或设备空间卡片时，打开 OPPO 健康原生半屏面板"
-                    else -> "点击控制中心或设备空间卡片时，改用 OPPO 健康原生半屏面板"
+                    nativePanelEnabled -> "点击控制中心或设备空间卡片时，打开 OPPO 健康手表面板（可能全屏）"
+                    else -> "点击控制中心或设备空间卡片时，改用 OPPO 健康手表面板（可能全屏）"
                 },
                 checked = nativePanelEnabled,
                 enabled = ohealthInstalled && canEdit,
                 onCheckedChange = { saveToggle(HealthSyncConfig.NATIVE_PANEL, it) },
             )
+        }
+
+        if (nativePanelEnabled) {
+            SectionTitle("磁贴面板 · 卡片显示与排序")
+            var layout by remember(settings) { mutableStateOf(PanelLayout.parse(settings?.string(PanelLayout.PREF))) }
+            fun saveLayout(next: List<PanelLayout>) {
+                if (saving) return
+                saving = true
+                ModuleScope.writePanelLayout(next.joinToString(",") { it.encode() }) { ok ->
+                    if (ok) {
+                        layout = next
+                        onRefresh()
+                    } else saveNotice = "卡片布局保存失败"
+                    saving = false
+                }
+            }
+            Card(Modifier.fillMaxWidth()) {
+                layout.forEachIndexed { i, card ->
+                    if (i > 0) HorizontalDivider()
+                    BasicComponent(title = card.title(), endActions = {
+                        TextButton("上移", { saveLayout(layout.toMutableList().apply {
+                            java.util.Collections.swap(this, i, i - 1)
+                        }) }, enabled = canEdit && i > 0)
+                        TextButton("下移", { saveLayout(layout.toMutableList().apply {
+                            java.util.Collections.swap(this, i, i + 1)
+                        }) }, enabled = canEdit && i < layout.lastIndex)
+                        TextButton(if (card.visible()) "已显示" else "已隐藏", {
+                            saveLayout(layout.toMutableList().apply {
+                                this[i] = PanelLayout(card.key(), card.title(), !card.visible())
+                            })
+                        }, enabled = canEdit)
+                    })
+                }
+            }
         }
 
         SectionTitle("排障工具")

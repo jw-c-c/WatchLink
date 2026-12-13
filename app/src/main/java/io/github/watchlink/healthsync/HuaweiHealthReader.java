@@ -21,7 +21,12 @@ public final class HuaweiHealthReader {
     }
     private record Identity(String account,String mac,long user,String scoped){}
     private Identity sessionIdentity;
-    private String account() throws Exception {
+    private String account() throws Exception { return account(app, loader); }
+    public static String panelSource(Context app, String mac) throws Exception {
+        if (mac == null || mac.isBlank()) throw new IllegalStateException("NO_WATCH");
+        return hash(account(app, app.getClassLoader())+"\n"+mac.toUpperCase(Locale.ROOT));
+    }
+    private static String account(Context app, ClassLoader loader) throws Exception {
         Class<?> type = Class.forName("com.huawei.login.ui.login.LoginInit", false, loader);
         Object login = type.getMethod("getInstance", Context.class).invoke(null, app);
         if (!Boolean.TRUE.equals(HostDatabase.call(login, "getIsLogined")))

@@ -22,6 +22,10 @@ final class HealthDeviceSource implements AutoCloseable {
             if (s.identity().healthId().isEmpty()) return;
             value.putString("identity", s.identity().healthId());
             value.putString("deviceId", s.identity().cardId());
+            if (extras.getBoolean("panel") && settings.isHealthNativePanelEnabled()) try {
+                WatchCurve.attach(app,s.identity().cardId(),value);
+                if (settings.panelDataEnabled()) value.putString("source", HuaweiHealthReader.panelSource(app,s.rawMac()));
+            } catch (Exception unavailable) { io.github.watchlink.alarm.probe.ProbeLog.info("PANEL_SOURCE_UNAVAILABLE"); }
             value.putString("name",s.watchName().substring(0,Math.min(100,s.watchName().length())));value.putString("model",s.deviceModel());value.putBoolean("connected",s.connected());value.putInt("battery",s.batteryPercent());value.putBoolean("charging",s.charging());value.putLong("updated",s.updatedAtMs());
             var icon=images.resolveForWatch(s.productType(),s.hiLinkDeviceId(),s.deviceModel(),s.deviceSubModelId(),s.watchName());if(icon!=null&&icon.valid())value.putByteArray("image",icon.pngBytes());
             value.putBoolean("imageResolved",true);

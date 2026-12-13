@@ -440,6 +440,7 @@ final class HealthWatchStatusCollector {
             lastKnownMac = mac;
         }
         boolean changed = cachedBattery != level;
+        WatchCurve.record(app,identity.cardId(),level,null);
         cachedBattery = level;
         lastUpdatedAtMs = System.currentTimeMillis();
         CountDownLatch latch = pendingBatteryLatch;
@@ -457,6 +458,7 @@ final class HealthWatchStatusCollector {
             return;
         }
         boolean changed = cachedCharging != charging;
+        WatchCurve.record(app,identity.cardId(),cachedBattery,charging);
         cachedCharging = charging;
         if (monitorQuery == null) lastUpdatedAtMs = System.currentTimeMillis();
         persistCache();

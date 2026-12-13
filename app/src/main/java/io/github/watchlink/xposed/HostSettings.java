@@ -473,6 +473,7 @@ final class HostSettings {
         return false;
     }
 
+    boolean panelDataEnabled(){return remote != null && remote.getBoolean(io.github.watchlink.healthsync.HealthSyncConfig.ENABLED,false);}
     boolean isHealthNativePanelEnabled(){return readBoolean(io.github.watchlink.healthsync.HealthSyncConfig.NATIVE_PANEL);}
     void onHealthNativePanelChanged(Consumer<Boolean> callback){healthNativePanelChangedCallback=callback;}
 

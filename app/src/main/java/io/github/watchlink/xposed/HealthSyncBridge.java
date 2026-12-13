@@ -13,6 +13,7 @@ import io.github.libxposed.api.XposedModule;
 import io.github.watchlink.BuildConfig;
 import io.github.watchlink.alarm.probe.ProbeLog;
 import io.github.watchlink.healthsync.HealthSyncConfig;
+import io.github.watchlink.healthsync.PanelStats;
 import io.github.watchlink.healthsync.HealthSyncSession;
 import io.github.watchlink.healthsync.HealthSyncControl;
 import io.github.watchlink.healthsync.HostDatabase;
@@ -169,13 +170,15 @@ final class HealthSyncBridge implements AutoCloseable {
         cycleOwner = "";
         String grant = settings.getString(HealthSyncConfig.GRANT, "");
         int mask=HealthSyncConfig.mask(app,settings);
-        if (automatic) mask &= HealthSyncConfig.BASIC;
+        if (automatic) mask &= HealthSyncConfig.automaticMask(settings);
+        var activeWindow = new java.util.concurrent.atomic.AtomicInteger();
         if(single) mask&=1<<io.github.watchlink.healthsync.SyncRecord.HEART;
         if(mask==0) throw new IllegalStateException("SYNC_DISABLED");
         io.github.watchlink.healthsync.CloudPolicyRuntime.requestLoad();
         var prefs=app.getSharedPreferences("watchlink_health_sync_windows_v2",Context.MODE_PRIVATE);
         OHealthWriter writer=new OHealthWriter(app, loader,
-                () -> !closed && (!automatic || HealthSyncConfig.autoEnabled(settings, HealthSyncConfig.BACKGROUND.equals(trigger))) && grant.equals(settings.getString(HealthSyncConfig.GRANT, "")), settings);
+                () -> !closed && (!automatic || HealthSyncConfig.autoEnabled(settings, HealthSyncConfig.BACKGROUND.equals(trigger))
+                        && (activeWindow.get() & ~HealthSyncConfig.automaticMask(settings)) == 0) && grant.equals(settings.getString(HealthSyncConfig.GRANT, "")), settings);
         String account=writer.accountToken();
         cycleOwner = grant + ":" + account;
         boolean continueHistory=false;
@@ -211,8 +214,13 @@ final class HealthSyncBridge implements AutoCloseable {
             boolean historical=window.key().startsWith("history:");
             if(closed||Thread.currentThread().isInterrupted())throw new IllegalStateException("SYNC_DISABLED");
             final int requested=window.mask();if((HealthSyncConfig.mask(app,settings)&requested)!=requested)continue;
+            if (automatic && (requested & ~HealthSyncConfig.automaticMask(settings)) != 0) continue;
+            activeWindow.set(requested);
             // A new adapter release must revalidate old native rows even if Huawei is unchanged.
-            String key=prefix+window.key();
+            // A freshly granted panel must receive a snapshot even if an earlier
+            // sync without a panel already verified the same source digest.
+            boolean panel = !single && !historical && HealthSyncConfig.option(settings,HealthSyncConfig.NATIVE_PANEL,false);
+            String key=prefix+window.key()+(panel ? ":tile:"+grant : "");
             var checkpoint = SyncWindowCheckpoint.read(prefs, key);
             String known = single ? "" : checkpoint.knownForPull(System.currentTimeMillis());
             try {
@@ -234,6 +242,8 @@ final class HealthSyncBridge implements AutoCloseable {
                 if(writer.changed())changedMask|=requested;
                 if (writer.succeeded()) {
                     HealthSyncConfig.requireEnabled(settings, requested);
+                    if (panel && HealthSyncConfig.option(settings,HealthSyncConfig.NATIVE_PANEL,false))
+                        PanelStats.save(app, grant, account, result.batch());
                     // A single-heart diagnostic writes just one sample from the source window.
                     if (!single) SyncWindowCheckpoint.verified(result.digest(), System.currentTimeMillis()).save(prefs, key);
                     changed++;

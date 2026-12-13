@@ -47,8 +47,14 @@ public class HealthSyncConfigTest {
         keys.add(HealthSyncConfig.MANUAL_OXYGEN);
         assertEquals(HealthSyncConfig.BASIC | (1 << SyncRecord.OXYGEN), HealthSyncConfig.mask(prefs));
         keys.add(HealthSyncConfig.MANUAL_STRESS);
+        assertEquals(HealthSyncConfig.BASIC, HealthSyncConfig.automaticMask(prefs));
+        keys.add(HealthSyncConfig.AUTO_STRESS);
+        assertEquals(HealthSyncConfig.BASIC | 1 << SyncRecord.STRESS, HealthSyncConfig.automaticMask(prefs));
+        keys.add(HealthSyncConfig.AUTO_OXYGEN);
+        assertEquals(HealthSyncConfig.mask(prefs), HealthSyncConfig.automaticMask(prefs));
         HealthSyncConfig.requireEnabled(prefs, 1 << SyncRecord.STRESS);
         keys.remove(HealthSyncConfig.MANUAL_STRESS);
+        assertEquals(HealthSyncConfig.BASIC | 1 << SyncRecord.OXYGEN, HealthSyncConfig.automaticMask(prefs));
         assertThrows(IllegalStateException.class, () -> HealthSyncConfig.requireEnabled(prefs, 1 << SyncRecord.STRESS));
         keys.remove(HealthSyncConfig.ENABLED);
         assertEquals(0, HealthSyncConfig.mask(prefs));

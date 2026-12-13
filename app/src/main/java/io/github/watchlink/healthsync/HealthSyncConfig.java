@@ -33,7 +33,13 @@ public final class HealthSyncConfig {
     }
     public static final String MANUAL_OXYGEN = "watchlink_manual_spo2_v1";
     public static final String MANUAL_STRESS = "watchlink_manual_stress_v1";
-    public static final List<String> KEYS = List.of(ENABLED, DEVICE, CLOUD, AUTO, BACKGROUND, MANUAL_OXYGEN, MANUAL_STRESS, NATIVE_PANEL);
+    public static final String AUTO_OXYGEN = "watchlink_auto_spo2_v1";
+    public static final String AUTO_STRESS = "watchlink_auto_stress_v1";
+    public static int automaticMask(android.content.SharedPreferences prefs) {
+        return mask(prefs) & (BASIC | (option(prefs, AUTO_OXYGEN, false) ? 1 << SyncRecord.OXYGEN : 0)
+                | (option(prefs, AUTO_STRESS, false) ? 1 << SyncRecord.STRESS : 0));
+    }
+    public static final List<String> KEYS = List.of(ENABLED, DEVICE, CLOUD, AUTO, BACKGROUND, MANUAL_OXYGEN, MANUAL_STRESS, AUTO_OXYGEN, AUTO_STRESS, NATIVE_PANEL);
     public static final int BASIC = (1 << SyncRecord.ACTIVITY) | (1 << SyncRecord.HEART) | (1 << SyncRecord.SLEEP);
     public static int plannedMask(boolean enabled, boolean oxygen, boolean stress, boolean automatic) {
         if (!enabled) return 0;

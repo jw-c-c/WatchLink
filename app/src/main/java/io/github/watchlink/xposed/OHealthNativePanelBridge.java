@@ -43,6 +43,9 @@ final class OHealthNativePanelBridge implements AutoCloseable {
     private List<Field> lists, adapters, toolbars;
     private int connectId, settingTitle, settingSummary;
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener = (p, key) -> {
+        if (HealthSyncConfig.ENABLED.equals(key) || HealthSyncConfig.GRANT.equals(key)
+                || HealthSyncConfig.MANUAL_OXYGEN.equals(key) || HealthSyncConfig.MANUAL_STRESS.equals(key)
+                || PanelLayout.PREF.equals(key)) main.post(this::finishSessions);
         if (HealthSyncConfig.NATIVE_PANEL.equals(key)) main.post(() -> { if (!enabled()) finishSessions(); });
     };
 
@@ -69,6 +72,8 @@ final class OHealthNativePanelBridge implements AutoCloseable {
     private static final class PanelSession {
         final String deviceId;
         String watchName, imagePath = "";
+        Bundle data;
+        Map<String,String> metrics = Map.of();
         boolean loaded, connected, charging, created, requested;
         volatile boolean cancelled;
         int battery = -1;
@@ -213,6 +218,7 @@ final class OHealthNativePanelBridge implements AutoCloseable {
     }
 
     private PanelSession prepare(Activity a, Intent intent) {
+        if (sessions.containsKey(a)) TileDashboard.remove(a);
         PanelSession prior = sessions.remove(a); if (prior != null) prior.cancelled = true;
         if (intent == null || !virtualId(intent.getStringExtra("device_id"))) return null;
         String id = intent.getStringExtra("device_id");
@@ -231,17 +237,21 @@ final class OHealthNativePanelBridge implements AutoCloseable {
                 if (closed || s.cancelled || !enabled()) return;
                 String cached = cachedImage(s.deviceId);
                 if (!cached.isEmpty()) main.post(() -> { Activity current = ref.get(); if (valid(current, s) && !s.loaded) { s.imagePath = cached; repaint(current, s); } });
-                Bundle data = HealthDeviceWire.request(app);
+                Bundle data = HealthDeviceWire.request(app,true);
                 if (!s.deviceId.equals(data.getString("deviceId"))) throw new IllegalStateException("Device identity changed");
                 if (closed || s.cancelled || !enabled()) return;
                 String saved = "";
                 try { saved = saveImage(s.deviceId, data.getByteArray("image")); }
                 catch (Exception imageError) { ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_IMAGE_FAILED error=" + imageError.getClass().getSimpleName()); }
                 String path = saved;
+                var metrics = PanelStats.load(app,loader,settings,data.getString("source"));
+                data.remove("image");
+                data.remove("source");
                 if(data.getBoolean("imageResolved")&&path.isEmpty())app.getSharedPreferences("watchlink_panel_cache_v1",Context.MODE_PRIVATE).edit().remove("image").apply();
                 main.post(() -> {
                     Activity current = ref.get(); if (!valid(current, s)) return;
                     s.watchName = MyDevicesCardCodec.sanitizeDisplayName(data.getString("name")); s.connected = data.getBoolean("connected");
+                    s.data = data; s.metrics = metrics;
                     s.battery = data.getInt("battery", -1); s.charging = data.getBoolean("charging"); s.loaded = true;
                     if (!path.isEmpty()||data.getBoolean("imageResolved")) s.imagePath = path;
                     repaint(current, s);
@@ -258,6 +268,9 @@ final class OHealthNativePanelBridge implements AutoCloseable {
             if (a.getActionBar() != null) a.getActionBar().setTitle(s.watchName);
             for (Field f : toolbars) { Object bar = f.get(a); if (bar != null) bar.getClass().getMethod("setTitle", CharSequence.class).invoke(bar, s.watchName); }
             notifyBeans.invoke(a, Collections.emptyList());
+            if (s.loaded) try {
+                new TileDashboard(a,s.watchName,s.imagePath,s.data,s.metrics,settings.getString(PanelLayout.PREF,""),()->openOHealthDeviceTab(a));
+            } catch (RuntimeException error) { ProbeLog.info("PANEL_DASHBOARD_FAILED error="+error.getClass().getSimpleName()); }
         } catch (Exception error) { ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_RENDER_FAILED error=" + error.getClass().getSimpleName()); fallback(a, s); }
     }
     private ArrayList<Object> beans(Activity a, PanelSession s) throws Exception {

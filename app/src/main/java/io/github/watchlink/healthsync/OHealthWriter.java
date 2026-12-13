@@ -78,7 +78,10 @@ public final class OHealthWriter {
 
     public String accountToken() throws Exception { return HuaweiHealthReader.hash(account); }
     private String currentAccount() throws Exception {
-        Class<?> util = type("com.heytap.databaseengineservice.store.AccountUtil");
+        return currentAccount(loader);
+    }
+    static String currentAccount(ClassLoader loader) throws Exception {
+        Class<?> util = Class.forName("com.heytap.databaseengineservice.store.AccountUtil",false,loader);
         String value = (String)HostDatabase.call(util.getField("INSTANCE").get(null), "getSsoid");
         if (value == null || value.isBlank() || value.equals("0") || value.startsWith("com."))
             throw new IllegalStateException("OPPO_LOGIN_REQUIRED");

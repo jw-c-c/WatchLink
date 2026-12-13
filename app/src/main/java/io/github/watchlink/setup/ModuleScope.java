@@ -589,6 +589,14 @@ public final class ModuleScope {
     /** Persists the ColorOS MyDevices card tap target ("HEALTH" or "WATCHLINK") to LSPosed RemotePreferences. */
     public static void writeRemoteMyDevicesTapTarget(String target, Consumer<Boolean> callback) {
         String normalized = WatchLinkPrefs.normalizeTapTarget(target);
+        writeRemoteString(WatchLinkPrefs.KEY_MYDEVICES_TAP_TARGET, normalized, callback);
+    }
+
+    public static void writePanelLayout(String layout, Consumer<Boolean> callback) {
+        writeRemoteString(io.github.watchlink.healthsync.PanelLayout.PREF, layout, callback);
+    }
+
+    private static void writeRemoteString(String key, String normalized, Consumer<Boolean> callback) {
         worker.execute(() -> {
             listen();
             boolean written = false;
@@ -597,12 +605,12 @@ public final class ModuleScope {
                 try {
                     SharedPreferences prefs = service.getRemotePreferences(WatchLinkPrefs.GROUP);
                     written = prefs.edit()
-                            .putString(WatchLinkPrefs.KEY_MYDEVICES_TAP_TARGET, normalized)
+                            .putString(key, normalized)
                             .putLong(WatchLinkPrefs.KEY_UPDATED_AT, System.currentTimeMillis())
                             .commit();
                     if (written) {
                         remotePrefsSupported = true;
-                        remoteSettings = remoteSettings.withValues(Map.of(WatchLinkPrefs.KEY_MYDEVICES_TAP_TARGET, normalized));
+                        remoteSettings = remoteSettings.withValues(Map.of(key, normalized));
                         ProbeLog.info("REMOTE_PREFS_SAVED");
                         publish();
                     }

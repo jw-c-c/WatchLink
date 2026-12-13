@@ -12,6 +12,8 @@ val xposedMetadata = Properties().apply {
 android {
     namespace = "io.github.watchlink"
     compileSdk = 37
+    // Keep DEX compressed when minSdk >= 28 to limit APK download size.
+    packaging.dex.useLegacyPackaging = true
 
     defaultConfig {
         applicationId = "io.github.maimaiguanfan.watchlink"

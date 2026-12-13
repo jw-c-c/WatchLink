@@ -27,9 +27,13 @@ public final class HealthSyncConfig {
     public static final int SCALE_BIT = 10;
     public static final int WORKOUT_BIT = 9;
     public static final String AUTO = "watchlink_foreground_v1";
+    public static final String BACKGROUND = "watchlink_background_v1";
+    public static boolean autoEnabled(android.content.SharedPreferences prefs, boolean background) {
+        return option(prefs, ENABLED, false) && option(prefs, background ? BACKGROUND : AUTO, false);
+    }
     public static final String MANUAL_OXYGEN = "watchlink_manual_spo2_v1";
     public static final String MANUAL_STRESS = "watchlink_manual_stress_v1";
-    public static final List<String> KEYS = List.of(ENABLED, DEVICE, CLOUD, AUTO, MANUAL_OXYGEN, MANUAL_STRESS, NATIVE_PANEL);
+    public static final List<String> KEYS = List.of(ENABLED, DEVICE, CLOUD, AUTO, BACKGROUND, MANUAL_OXYGEN, MANUAL_STRESS, NATIVE_PANEL);
     public static final int BASIC = (1 << SyncRecord.ACTIVITY) | (1 << SyncRecord.HEART) | (1 << SyncRecord.SLEEP);
     public static int plannedMask(boolean enabled, boolean oxygen, boolean stress, boolean automatic) {
         if (!enabled) return 0;

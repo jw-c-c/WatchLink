@@ -11,6 +11,18 @@ public class HealthSyncConfigTest {
         return (SharedPreferences) Proxy.newProxyInstance(SharedPreferences.class.getClassLoader(), new Class<?>[]{SharedPreferences.class},
                 (p,m,args) -> { if(m.getName().equals("getBoolean"))return enabled.contains(args[0]); throw new UnsupportedOperationException(m.getName()); });
     }
+    @Test public void backgroundRequiresSeparateConsentAndMaster() {
+        Set<String> keys = new HashSet<>(Set.of(HealthSyncConfig.ENABLED, HealthSyncConfig.AUTO));
+        var prefs = preferences(keys);
+        assertTrue(HealthSyncConfig.autoEnabled(prefs,false));
+        assertFalse(HealthSyncConfig.autoEnabled(prefs,true));
+        keys.remove(HealthSyncConfig.AUTO);
+        keys.add(HealthSyncConfig.BACKGROUND);
+        assertTrue(HealthSyncConfig.autoEnabled(prefs,true));
+        assertFalse(HealthSyncConfig.autoEnabled(prefs,false));
+        keys.remove(HealthSyncConfig.ENABLED);
+        assertFalse(HealthSyncConfig.autoEnabled(prefs,true));
+    }
     @Test public void panelDefaultsOffAndRemainsOutsideEveryMetricCombination() {
         List<String> metrics=List.of(HealthSyncConfig.ACTIVITY,HealthSyncConfig.HEART,HealthSyncConfig.OXYGEN,
                 HealthSyncConfig.STRESS,HealthSyncConfig.SLEEP,HealthSyncConfig.HRV,HealthSyncConfig.WORKOUT,

@@ -47,20 +47,38 @@ final class HealthSyncBridge implements AutoCloseable {
     private String cycleOwner = "";
     private volatile long lastAttempt;
     static final String FOREGROUND = BuildConfig.APPLICATION_ID + ".healthsync.FOREGROUND";
-    private void foregroundSync() {
-        if (!HealthSyncConfig.option(settings, HealthSyncConfig.AUTO, false)
-                || HealthSyncConfig.mask(app, settings) == 0 || !working.compareAndSet(false,true)) return;
-        worker.execute(() -> {
-            try {
-                if (pendingHistory != null || closed) return;
-                var state = app.getSharedPreferences(STATUS, Context.MODE_PRIVATE);
-                long now = System.currentTimeMillis(), previous = state.getLong("foregroundAt", 0);
-                if (now >= previous && now - previous < TimeUnit.MINUTES.toMillis(30)) return;
-                state.edit().putLong("foregroundAt", now).apply();
-                sync(false, false, true);
-            } catch (Exception error) { saveStatus(failure(error)); }
-            finally { working.set(false); }
-        });
+    private java.util.concurrent.ScheduledFuture<?> periodic;
+    private final SharedPreferences.OnSharedPreferenceChangeListener changes = (prefs,key) -> {
+        if (key == null || HealthSyncConfig.ENABLED.equals(key) || HealthSyncConfig.BACKGROUND.equals(key))
+            updateTimer();
+    };
+
+    private synchronized void updateTimer() {
+        if (closed || !HealthSyncConfig.autoEnabled(settings,true)) {
+            if (periodic != null) periodic.cancel(false);
+            periodic = null;
+        } else if (periodic == null || periodic.isDone()) {
+            periodic = worker.scheduleWithFixedDelay(() -> runAuto(true), 10, 900, TimeUnit.SECONDS);
+        }
+    }
+
+    private static String label(String trigger) {
+        return (HealthSyncConfig.BACKGROUND.equals(trigger) ? "后台" : "主页") + "自动同步 "
+                + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")) + "\n";
+    }
+
+    private void runAuto(boolean background) {
+        String trigger = background ? HealthSyncConfig.BACKGROUND : HealthSyncConfig.AUTO;
+        if (closed || pendingHistory != null || !working.compareAndSet(false,true)) return;
+        try {
+            if (!HealthSyncConfig.autoEnabled(settings,background)) return;
+            var state = app.getSharedPreferences(STATUS, Context.MODE_PRIVATE);
+            long elapsed = System.currentTimeMillis() - state.getLong("autoSuccessAt",0);
+            if (elapsed >= 0 && elapsed < TimeUnit.MINUTES.toMillis(background ? 14 : 30)) return;
+            sync(false,false,trigger);
+        } catch (Exception error) {
+            saveStatus(label(trigger) + failure(error));
+        } finally { working.set(false); }
     }
 
     HealthSyncBridge(XposedModule module, Context app, ClassLoader loader, SharedPreferences settings) {
@@ -76,7 +94,7 @@ final class HealthSyncBridge implements AutoCloseable {
             @Override public void onReceive(Context context, Intent intent) {
                 if (closed) return;
                 if (!huawei && FOREGROUND.equals(intent.getAction())) {
-                    if (trustedPackage(getSentFromUid(), getSentFromPackage(), HealthSyncConfig.OHEALTH)) foregroundSync();
+                    if (trustedPackage(getSentFromUid(), getSentFromPackage(), HealthSyncConfig.OHEALTH)) worker.execute(() -> runAuto(false));
                     return;
                 }
                 if(huawei&&HealthSyncSession.OPEN.equals(intent.getAction())) {
@@ -137,11 +155,16 @@ final class HealthSyncBridge implements AutoCloseable {
         if(huawei){filter.addAction(HealthSyncTransport.PULL);filter.addAction(HealthSyncSession.OPEN);}
         if (!huawei) filter.addAction(FOREGROUND);
         app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+        if (!huawei && settings != null) {
+            settings.registerOnSharedPreferenceChangeListener(changes);
+            updateTimer();
+        }
         ProbeLog.info("HEALTH_SYNC_READY source=" + (huawei ? "HUAWEI" : "OHEALTH"));
     }
 
-    private String sync(boolean single) throws Exception { return sync(single,false,false); }
-    private String sync(boolean single,boolean historyOnly,boolean automatic) throws Exception {
+    private String sync(boolean single) throws Exception { return sync(single,false,null); }
+    private String sync(boolean single,boolean historyOnly,String trigger) throws Exception {
+        boolean automatic = trigger != null;
         lastAttempt=android.os.SystemClock.elapsedRealtime();
         cycleOwner = "";
         String grant = settings.getString(HealthSyncConfig.GRANT, "");
@@ -152,7 +175,7 @@ final class HealthSyncBridge implements AutoCloseable {
         io.github.watchlink.healthsync.CloudPolicyRuntime.requestLoad();
         var prefs=app.getSharedPreferences("watchlink_health_sync_windows_v2",Context.MODE_PRIVATE);
         OHealthWriter writer=new OHealthWriter(app, loader,
-                () -> !closed && (!automatic || HealthSyncConfig.option(settings, HealthSyncConfig.AUTO, false)) && grant.equals(settings.getString(HealthSyncConfig.GRANT, "")), settings);
+                () -> !closed && (!automatic || HealthSyncConfig.autoEnabled(settings, HealthSyncConfig.BACKGROUND.equals(trigger))) && grant.equals(settings.getString(HealthSyncConfig.GRANT, "")), settings);
         String account=writer.accountToken();
         cycleOwner = grant + ":" + account;
         boolean continueHistory=false;
@@ -246,9 +269,11 @@ final class HealthSyncBridge implements AutoCloseable {
         if(continueHistory && !closed)pendingHistory=worker.schedule(()->{
             pendingHistory=null;
             if(closed||HealthSyncConfig.mask(app,settings)==0||!working.compareAndSet(false,true))return;
-            try{sync(false,true,false);}catch(Exception e){saveStatus(failure(e));}finally{working.set(false);}
+            try{sync(false,true,null);}catch(Exception e){saveStatus(failure(e));}finally{working.set(false);}
         },5,TimeUnit.SECONDS);
-        String status=(automatic ? "前台自动同步\n" : "")+(continueHistory?"剩余数据正在分批同步\n":"")+"同步窗口：完成 "+changed+"，内容未变 "+unchanged+"，未完成 "+failed+"\n"+String.join("\n",outcomes);
+        String status=(automatic ? label(trigger) : "")+(continueHistory?"剩余数据正在分批同步\n":"")+"同步窗口：完成 "+changed+"，内容未变 "+unchanged+"，未完成 "+failed+"\n"+String.join("\n",outcomes);
+        if (automatic && failed == 0 && queue.isEmpty() && changed + unchanged > 0)
+            app.getSharedPreferences(STATUS, Context.MODE_PRIVATE).edit().putLong("autoSuccessAt", System.currentTimeMillis()).apply();
         if(status.length()>24000)status=status.substring(0,24000)+"\n更多窗口结果见宿主诊断日志";saveStatus(status, !single && failed==0 && changed+unchanged>0);ProbeLog.info("HEALTH_SYNC_WINDOWS_RESULT changed="+changed+" unchanged="+unchanged+" failed="+failed+" durationMs="+(android.os.SystemClock.elapsedRealtime()-lastAttempt));return status;
     }
     private static boolean historyDone(SharedPreferences prefs,String prefix,io.github.watchlink.healthsync.SyncWindowPlan.Window w,long now) {
@@ -277,7 +302,7 @@ final class HealthSyncBridge implements AutoCloseable {
         long now = System.currentTimeMillis();
         var update = prefs.edit().putString("owner",cycleOwner).putString("status",status).putLong("at",now);
         if (success) update.putLong("successAt",now);
-        else if (!cycleOwner.equals(prefs.getString("owner","")) || status.equals(ACCOUNT_CHANGED)) update.remove("successAt");
+        else if (!cycleOwner.equals(prefs.getString("owner","")) || status.endsWith(ACCOUNT_CHANGED)) update.remove("successAt");
         update.apply();
     }
     private static final String ACCOUNT_CHANGED = "同步已暂停，账号或手表已更换。确认两端账号后，请关闭再重新开启同步。";
@@ -335,6 +360,8 @@ final class HealthSyncBridge implements AutoCloseable {
     @Override public void close() {
 
         closed = true;
+        if (!huawei && settings != null) settings.unregisterOnSharedPreferenceChangeListener(changes);
+        updateTimer();
         if (receiver != null) try { app.unregisterReceiver(receiver); } catch (RuntimeException ignored) {}
         worker.shutdownNow();
     }

@@ -85,12 +85,6 @@ final class OHealthFeatureAccess implements AutoCloseable,Application.ActivityLi
     @Override public void onActivityResumed(Activity a) {
         if (!a.getClass().getName().equals("com.heytap.health.main.MainActivity")) return;
         refresh(null);
-        try {
-            if (enabled(HealthSyncConfig.AUTO)) app.sendBroadcast(
-                    new Intent(HealthSyncBridge.FOREGROUND).setPackage(HealthSyncConfig.OHEALTH)
-                            .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY), null,
-                    BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
-        } catch (RuntimeException unavailable) { ProbeLog.failure("HEALTH_SYNC_PROBE_FAILED", unavailable); }
     }
     @Override public void onActivityStarted(Activity a){} @Override public void onActivityPaused(Activity a){} @Override public void onActivityStopped(Activity a){} @Override public void onActivityDestroyed(Activity a){} @Override public void onActivitySaveInstanceState(Activity a,Bundle b){}
     @Override public void close(){closed=true;worker.shutdownNow();main.removeCallbacksAndMessages(null);hooks.forEach(XposedInterface.HookHandle::unhook);hooks.clear();app.unregisterActivityLifecycleCallbacks(this);presence=null;}

@@ -13,6 +13,7 @@ class HealthSyncPageTest {
             HealthSyncConfig.DEVICE,
             HealthSyncConfig.CLOUD,
             HealthSyncConfig.AUTO,
+            HealthSyncConfig.BACKGROUND,
             HealthSyncConfig.MANUAL_OXYGEN,
             HealthSyncConfig.MANUAL_STRESS,
             HealthSyncConfig.NATIVE_PANEL,

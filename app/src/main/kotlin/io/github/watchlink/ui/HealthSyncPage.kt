@@ -135,7 +135,8 @@ private fun HealthSyncContent(
             )
             if (masterEnabled) {
                 listOf(
-                    Triple(HealthSyncConfig.AUTO, "打开 OPPO 健康主页时自动同步", "先手动同步绑定账号和手表。两端服务运行时，每 30 分钟最多一次，仅近期活动、心率和睡眠"),
+                    Triple(HealthSyncConfig.AUTO, "打开 OPPO 健康主页时自动同步", "先手动同步绑定账号和手表。两端服务运行时，成功后间隔 30 分钟，仅近期活动、心率和睡眠"),
+                    Triple(HealthSyncConfig.BACKGROUND, "在 OPPO 健康后台自动同步", "先手动同步绑定。两端服务运行时约每 15 分钟同步近期活动、心率和睡眠。系统冻结进程时会延迟，无需保持 WatchLink 运行"),
                     Triple(HealthSyncConfig.MANUAL_OXYGEN, "手动导入血氧", "实验性，含历史记录。建议先检查华为接口确认有血氧记录"),
                     Triple(HealthSyncConfig.MANUAL_STRESS, "手动导入压力", "实验性，保留华为压力分值，不转换为 OPPO 身心状态"),
                 ).forEach { (key, label, help) ->

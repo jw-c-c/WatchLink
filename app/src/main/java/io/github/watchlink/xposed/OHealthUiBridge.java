@@ -2,6 +2,11 @@ package io.github.watchlink.xposed;
 
 import androidx.annotation.RequiresApi;
 import android.app.AlertDialog;
+import android.app.Activity;
+import android.app.Application;
+import android.app.BroadcastOptions;
+import android.content.Intent;
+import android.os.Bundle;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
@@ -52,8 +57,28 @@ final class OHealthUiBridge implements AutoCloseable {
         void restore() { text.setText(value); text.setVisibility(visibility); row.setVisibility(rowVisibility); row.setOnClickListener(click); }
     }
     private record Supplement(String account,String naps,int napCount,Integer breath,Integer hrv,Integer oxygen,long date) {}
+    // Subscribe before optional card and capability symbol resolution.
+    private final Application.ActivityLifecycleCallbacks foreground = new Application.ActivityLifecycleCallbacks() {
+        @Override public void onActivityResumed(Activity activity) {
+            if (!activity.getClass().getName().equals("com.heytap.health.main.MainActivity")) return;
+            try {
+                if (feature(HealthSyncConfig.AUTO)) app.sendBroadcast(
+                        new Intent(HealthSyncBridge.FOREGROUND).setPackage(HealthSyncConfig.OHEALTH)
+                                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY), null,
+                        BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+            } catch (RuntimeException unavailable) { ProbeLog.failure("HEALTH_SYNC_PROBE_FAILED", unavailable); }
+        }
+        @Override public void onActivityCreated(Activity a, Bundle state) {}
+        @Override public void onActivityStarted(Activity a) {}
+        @Override public void onActivityPaused(Activity a) {}
+        @Override public void onActivityStopped(Activity a) {}
+        @Override public void onActivityDestroyed(Activity a) {}
+        @Override public void onActivitySaveInstanceState(Activity a, Bundle state) {}
+    };
+
     OHealthUiBridge(XposedInterface module,ClassLoader loader,Context app,SharedPreferences settings) {
         this.module=module; this.loader=loader; this.app=app; this.settings=settings; worker.allowCoreThreadTimeOut(true);
+        if (app instanceof Application host) host.registerActivityLifecycleCallbacks(foreground);
     }
     private boolean feature(String key){return !closed&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false)&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,key,false);}
     synchronized void installEarly() {
@@ -400,6 +425,7 @@ final class OHealthUiBridge implements AutoCloseable {
         closed=true;
         if(startupGuard!=null)startupGuard.close();
         if(napCards!=null)napCards.close();
+        if (app instanceof Application host) host.unregisterActivityLifecycleCallbacks(foreground);
         closed=true;if(nativePanel!=null)nativePanel.close();if(homeRefresh!=null)homeRefresh.close();if(featureAccess!=null)featureAccess.close();if(devicePage!=null)devicePage.close();if(metricCards!=null)metricCards.close(); if(wristPage!=null)wristPage.close(); if(ecgPage!=null)ecgPage.close(); worker.shutdownNow(); for(var h:handles)h.unhook(); handles.clear();
         main.post(()-> { for(var card:new ArrayList<>(restores.keySet()))restore(card); bindings.clear(); for(View note:new ArrayList<>(activityNotes.keySet()))if(note.getParent() instanceof android.view.ViewGroup group)group.removeView(note);activityNotes.clear(); });
     }

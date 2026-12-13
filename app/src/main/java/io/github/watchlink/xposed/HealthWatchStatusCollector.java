@@ -15,7 +15,8 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -89,7 +90,7 @@ final class HealthWatchStatusCollector {
     }
 
     private final Context app;
-    private final Executor worker;
+    private final ScheduledExecutorService worker;
     private final HealthCooperativeReadiness readiness;
     private final HealthExternalSender sender;
 
@@ -97,6 +98,9 @@ final class HealthWatchStatusCollector {
     private Method batteryReadMethod;
     private Field chargeMapField;
     private volatile byte[] monitorQuery;
+    private final ChargeFreshness charge = new ChargeFreshness();
+    private volatile CountDownLatch pendingCharge;
+    private ScheduledFuture<?> chargeCheck;
     private volatile boolean installed;
     private volatile String lastKnownName = "";
     private volatile HealthCooperativeReadiness.WatchDeviceInfo appearance = HealthCooperativeReadiness.WatchDeviceInfo.DISCONNECTED;
@@ -109,7 +113,7 @@ final class HealthWatchStatusCollector {
     private volatile CountDownLatch pendingBatteryLatch;
     private volatile Consumer<WatchStatusSnapshot> changeListener;
 
-    HealthWatchStatusCollector(Context app, Executor worker,
+    HealthWatchStatusCollector(Context app, ScheduledExecutorService worker,
                                HealthCooperativeReadiness readiness,
                                HealthExternalSender sender) {
         this.app = app;
@@ -148,6 +152,7 @@ final class HealthWatchStatusCollector {
 
     void close() {
         installed = false;
+        resetMonitor();
         changeListener = null;
         CountDownLatch latch = pendingBatteryLatch;
         pendingBatteryLatch = null;
@@ -218,8 +223,16 @@ final class HealthWatchStatusCollector {
         return snapshot(true, false);
     }
 
+    WatchStatusSnapshot panelSnapshot() {
+        return snapshot(true, false, true);
+    }
+
     /** Refreshes watch status (call on worker thread). */
     WatchStatusSnapshot snapshot(boolean allowActiveQuery, boolean forceQuery) {
+        return snapshot(allowActiveQuery, forceQuery, false);
+    }
+
+    private WatchStatusSnapshot snapshot(boolean allowActiveQuery, boolean forceQuery, boolean panel) {
         HealthCooperativeReadiness.WatchDeviceInfo info = readiness != null
                 ? readiness.readWatchDeviceInfo(true, identity.cardId())
                 : HealthCooperativeReadiness.WatchDeviceInfo.DISCONNECTED;
@@ -228,6 +241,7 @@ final class HealthWatchStatusCollector {
             if (!info.rawMac().equalsIgnoreCase(lastKnownMac)) {
                 CachedIdentity current = identity.forAddress(info.rawMac());
                 if (!current.cardId().equals(identity.cardId())) {
+                    resetMonitor();
                     cachedBattery = -1;
                     cachedCharging = false;
                     lastUpdatedAtMs = 0;
@@ -241,6 +255,7 @@ final class HealthWatchStatusCollector {
             }
         }
         if (!info.connected()) {
+            if (monitorQuery != null) resetMonitor();
             var a=appearance;
             return new WatchStatusSnapshot(false, lastKnownName, lastKnownMac, identity, cachedBattery, false, lastUpdatedAtMs,
                     a.productType(), a.hiLinkDeviceId(), a.deviceModel(), a.deviceSubModelId());
@@ -267,6 +282,8 @@ final class HealthWatchStatusCollector {
             if (forceQuery || stale) {
                 queryBatteryDirectAndAwait(mac, forceQuery);
             }
+            // A pushed battery level can stay fresh for hours without a single charge response.
+            if (monitorQuery != null) queryCharge(mac, panel || forceQuery, panel);
         }
 
         return new WatchStatusSnapshot(
@@ -275,7 +292,7 @@ final class HealthWatchStatusCollector {
                 mac != null ? mac : "",
                 identity,
                 cachedBattery,
-                cachedCharging,
+                cachedCharging && !charge.expired(SystemClock.elapsedRealtime()),
                 lastUpdatedAtMs,
                 info.productType(),
                 info.hiLinkDeviceId(),
@@ -301,11 +318,6 @@ final class HealthWatchStatusCollector {
             if (!sent) return;
             ProbeLog.info("HEALTH_WATCH_BATTERY_QUERY_SENT source=HEALTH");
             latch.await(BATTERY_QUERY_WAIT_MS, TimeUnit.MILLISECONDS);
-            byte[] query = monitorQuery;
-            if (installed && query != null && mac.equalsIgnoreCase(lastKnownMac)) {
-                ProbeLog.info(sender.sendDeviceCommand(mac, 53, 2, query.clone())
-                        ? "HEALTH_WATCH_CHARGE_QUERY" : "HEALTH_WATCH_CHARGE_UNAVAILABLE");
-            }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } finally {
@@ -313,6 +325,59 @@ final class HealthWatchStatusCollector {
                 pendingBatteryLatch = null;
             }
         }
+    }
+
+    private synchronized void resetMonitor() {
+        if (monitorQuery == null) return;
+        charge.reset();
+        cachedCharging = false;
+        if (chargeCheck != null) chargeCheck.cancel(false);
+        chargeCheck = null;
+        if (pendingCharge != null) pendingCharge.countDown();
+    }
+
+    // Only called from the existing serial PhoneService worker. SDK receive runs independently.
+    private void queryCharge(String mac, boolean interactive, boolean waitForReply) {
+        if (!installed || !mac.equalsIgnoreCase(lastKnownMac)
+                || !charge.begin(SystemClock.elapsedRealtime(), interactive)) return;
+        CountDownLatch reply = waitForReply ? new CountDownLatch(1) : null;
+        pendingCharge = reply;
+        try {
+            if (!sender.sendDeviceCommand(mac, 53, 2, monitorQuery.clone())) {
+                ProbeLog.info("HEALTH_WATCH_CHARGE_UNAVAILABLE");
+                return;
+            }
+            ProbeLog.info("HEALTH_WATCH_CHARGE_QUERY");
+            if (reply != null && !reply.await(650, TimeUnit.MILLISECONDS))
+                ProbeLog.info("HEALTH_WATCH_CHARGE_TIMEOUT");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException failure) {
+            ProbeLog.info("HEALTH_WATCH_CHARGE_UNAVAILABLE");
+        } finally {
+            pendingCharge = null;
+        }
+    }
+
+    // While a charger is confirmed, recheck even at 100% where battery events may stop.
+    // One missing response expires the indicator; it must not start the usage timer.
+    private synchronized void scheduleCheck() {
+        if (chargeCheck != null) chargeCheck.cancel(false);
+        chargeCheck = null;
+        long delay = charge.nextDelay(SystemClock.elapsedRealtime());
+        if (!installed || delay < 0) return;
+        try {
+            chargeCheck = worker.schedule(() -> {
+                if (!installed || !cachedCharging) return;
+                if (charge.expired(SystemClock.elapsedRealtime())) {
+                    ProbeLog.info("HEALTH_WATCH_CHARGE_EXPIRED");
+                    notifyListener(snapshot(false, false));
+                } else {
+                    notifyListener(snapshot(true, false));
+                    scheduleCheck();
+                }
+            }, delay, TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     private void refreshAndNotify(boolean forceQuery) {
@@ -452,14 +517,20 @@ final class HealthWatchStatusCollector {
         }
     }
 
-    private void onChargeObserved(String mac, boolean charging) {
+    private synchronized void onChargeObserved(String mac, boolean charging) {
         if (!matchesKnownWatch(mac)) {
             try { worker.execute(() -> refreshAndNotify(false)); } catch (RuntimeException ignored) {}
             return;
         }
-        boolean changed = cachedCharging != charging;
-        WatchCurve.record(app,identity.cardId(),cachedBattery,charging);
+        boolean changed = cachedCharging != charging || charge.expired(SystemClock.elapsedRealtime());
         cachedCharging = charging;
+        if (monitorQuery != null) {
+            charge.observe(charging, SystemClock.elapsedRealtime());
+            scheduleCheck();
+        }
+        WatchCurve.record(app,identity.cardId(),cachedBattery,charging);
+        CountDownLatch reply = pendingCharge;
+        if (reply != null) reply.countDown();
         if (monitorQuery == null) lastUpdatedAtMs = System.currentTimeMillis();
         persistCache();
         if (changed) {

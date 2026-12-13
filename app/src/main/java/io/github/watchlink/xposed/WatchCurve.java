@@ -52,6 +52,7 @@ final class WatchCurve {
         var prefs=app.getSharedPreferences(FILE,0);
         if (!id.equals(prefs.getString("id",""))) return;
         out.putLongArray("curve",decode(prefs.getString("points","")));
+        out.putBoolean("pendingUnplug",prefs.getBoolean("charging",false));
         out.putLong("end",prefs.getLong("end",0));
         out.putInt("level",prefs.getInt("level",-1));
     }

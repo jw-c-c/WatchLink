@@ -174,6 +174,7 @@ final class TileDashboard {
         int level=data.getInt("level",-1);
         String status="尚未观察到充电结束";
         if (data.getBoolean("charging")) status="正在充电";
+        else if (data.getBoolean("pendingUnplug")) status="等待确认充电状态";
         else if (end>0 && now>=end) {
             long mins=(now-end)/60000;
             status="上次充电"+(level>=0?"至 "+level+"%":"结束")+"后已使用约\n"+

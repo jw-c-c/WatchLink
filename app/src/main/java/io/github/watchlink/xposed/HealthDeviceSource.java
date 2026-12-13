@@ -18,7 +18,7 @@ final class HealthDeviceSource implements AutoCloseable {
         if(closed||!allowed()||!HealthDeviceWire.ACTION.equals(intent.getAction())||!HealthSyncConfig.OHEALTH.equals(getSentFromPackage()))return;
         try{if(getSentFromUid()!=app.getPackageManager().getApplicationInfo(HealthSyncConfig.OHEALTH,0).uid)return;}catch(Exception unavailable){return;}
         Bundle extras=intent.getExtras();if(extras==null)return;IBinder reply=extras.getBinder("reply");String nonce=extras.getString("nonce");if(reply==null||nonce==null||nonce.length()!=36)return;
-        try{worker.execute(()->{if(closed||!allowed())return;var s=collector.snapshot();if(s.watchName().isBlank())return;Bundle value=new Bundle();
+        try{worker.execute(()->{if(closed||!allowed())return;var s=extras.getBoolean("panel") ? collector.panelSnapshot() : collector.snapshot();if(s.watchName().isBlank())return;Bundle value=new Bundle();
             if (s.identity().healthId().isEmpty()) return;
             value.putString("identity", s.identity().healthId());
             value.putString("deviceId", s.identity().cardId());

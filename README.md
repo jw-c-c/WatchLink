@@ -5,6 +5,7 @@
 ## ColorOS 15 测试分支
 
 从上游 0.83.0 标签（1ea1c33，源码版本 0.76.4）快进至含健康同步的 0.82.2（d0d7641）。测试包版本 0.82.2-coloros15.19（222），使用独立调试签名。
+本分支从 222 精简包开始仅打包 `arm64-v8a` 原生库，最低安装版本为 Android 14（API 34），适配目标为 ColorOS 15（Android 15）。
 
 | PJE110 / Android 15 / WATCH FIT 3 | 验证范围 |
 | --- | --- |
@@ -144,7 +145,7 @@ ColorOS 宿主（时钟 / 日历 / 智慧服务 / 无线设置 / 设备空间）
 
 ## 本地构建与测试
 
-环境要求：JDK 17、Android SDK（`compileSdk = 37`、`minSdk = 26`、`targetSdk = 37`）。
+环境要求：JDK 17、Android SDK（`compileSdk = 37`、`minSdk = 34`、`targetSdk = 37`）。
 
 ```sh
 # 运行全部 JVM 单元测试

@@ -15,7 +15,8 @@ android {
 
     defaultConfig {
         applicationId = "io.github.maimaiguanfan.watchlink"
-        minSdk = 26
+        minSdk = 34
+        ndk { abiFilters += "arm64-v8a" }
         targetSdk = 37
         versionCode = 222
         versionName = "0.82.2-coloros15.19"

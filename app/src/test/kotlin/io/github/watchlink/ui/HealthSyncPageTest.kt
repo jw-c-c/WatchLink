@@ -7,6 +7,15 @@ import org.junit.Test
 
 class HealthSyncPageTest {
     @Test
+    fun watchSettingsWrapActionsInPortraitAndWithLargerText() {
+        assertEquals(3, watchActionColumns(296f, 1f, 3))
+        assertEquals(2, watchActionColumns(260f, 1f, 3))
+        assertEquals(2, watchActionColumns(296f, 1.4f, 3))
+        assertEquals(1, watchActionColumns(240f, 1.6f, 2))
+        assertEquals(2, watchActionColumns(640f, 1f, 2))
+    }
+
+    @Test
     fun allConfigKeysAreCoveredByHealthSyncPage() {
         val pageKeys = setOf(
             HealthSyncConfig.ENABLED,

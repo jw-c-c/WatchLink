@@ -106,7 +106,7 @@ final class TileDashboard {
         };
         var tile=new Square(theme);
         style(tile);
-        int pad=dp(Math.round(12*PanelLayout.scale(scale)/100f));
+        int pad=dp(Math.round(14.4f*PanelLayout.scale(scale)/100f));
         tile.setPadding(pad,pad,pad,pad);
         var header=new LinearLayout(theme);
         header.setGravity(Gravity.CENTER_VERTICAL);

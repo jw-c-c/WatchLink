@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import io.github.watchlink.BuildConfig
 import io.github.watchlink.alarm.probe.TargetProfile
 import io.github.watchlink.healthsync.HealthSyncConfig
+import io.github.watchlink.healthsync.PanelLayout
 import io.github.watchlink.notify.DisconnectNotificationQueue
 import io.github.watchlink.notify.SleepVideoStopPolicy
 import io.github.watchlink.setup.HealthPurificationConfig
@@ -632,6 +633,7 @@ internal fun WatchLinkScreen(
                             )
                             WatchLinkPage.MY_DEVICES, WatchLinkPage.WIFI -> {
                                 myDevicesPage(state, onMyDevicesCardEnable, onRequestMyDevicesScope, onMyDevicesControlOption)
+                                panelCardSettings(state, onRefresh)
                                 wifiPage(state, onWifiAutoEnable, onRequestWirelessScope, onSyncCurrentWifi,
                                     onOpenWifiBulk = { onOpenPage(WatchLinkPage.WIFI_SYNC) })
                             }
@@ -680,8 +682,8 @@ private fun LazyListScope.homePage(
         ),
         "场景与系统" to listOf(
             WatchLinkPage.SLEEP to "入睡免打扰、暂停媒体与停止短视频",
-            WatchLinkPage.BATTERY to "手机与手表充电、低电量双向提醒",
-            WatchLinkPage.MY_DEVICES to "设备空间手表卡片与 Wi-Fi 同步",
+            WatchLinkPage.BATTERY to "充电与低电量提醒、手表状态检查间隔",
+            WatchLinkPage.MY_DEVICES to "设备空间、磁贴卡片布局与 Wi-Fi 同步",
             WatchLinkPage.PURIFICATION to "释放闲置进程与精简后台任务",
         ),
         "应用与诊断" to listOf(
@@ -1625,6 +1627,57 @@ private fun LazyListScope.batteryPage(
             }
         }
     }
+    item("watch-poll-intervals") {
+        val scope = state.scope
+        SectionTitle("手表电量状态与检查")
+        Card(Modifier.fillMaxWidth()) {
+            listOf(
+                Triple(WatchLinkPrefs.WatchInterval.BATTERY, "电量检查", "刷新状态时，电量记录超过此时间才主动查询"),
+                Triple(WatchLinkPrefs.WatchInterval.CHARGE, "充电检查", "未充电时，状态刷新事件触发查询的最小间隔"),
+                Triple(WatchLinkPrefs.WatchInterval.UNPLUG, "拔电复查", "仅在已确认充电时定时复查，间隔越短越耗电"),
+            ).forEachIndexed { index, (item, title, help) ->
+                if (index > 0) HorizontalDivider()
+                val current = item.validSeconds(scope?.settings()?.integer(item.key) ?: item.seconds)
+                var input by rememberSaveable(current) { mutableStateOf(current.toString()) }
+                var saving by remember { mutableStateOf(false) }
+                var notice by remember { mutableStateOf("") }
+                val seconds = input.toIntOrNull()
+                BasicComponent(title = title, summary = "$help。默认 ${item.seconds} 秒。$notice")
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextField(
+                        value = input,
+                        onValueChange = { raw ->
+                            input = raw.filter { it in '0'..'9' }.take(4)
+                            notice = ""
+                        },
+                        label = "检查间隔（3～3600 秒）",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    if (seconds == null || seconds !in 3..3600) {
+                        Text("请输入 3～3600 之间的整数", color = InterfaceColors.error, fontSize = 12.sp)
+                    }
+                }
+                WatchActions(
+                    WatchAction("默认", !saving) { input = item.seconds.toString(); notice = "点保存生效" },
+                    WatchAction("保存", !saving && scope?.remotePrefsSupported() == true &&
+                        seconds != null && seconds in 3..3600) {
+                        if (seconds != null) {
+                            saving = true
+                            ModuleScope.writeWatchInterval(item, seconds) { ok ->
+                                notice = if (ok) "已保存" else "保存失败，请检查框架连接"
+                                saving = false
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
 }
 
 private fun LazyListScope.myDevicesPage(
@@ -1686,39 +1739,94 @@ private fun LazyListScope.myDevicesPage(
             }
         }
     }
-    item("watch-poll-intervals") {
-        SectionTitle("手表状态检查间隔（秒）")
-        Card(Modifier.fillMaxWidth()) {
-            listOf(
-                Triple(WatchLinkPrefs.WatchInterval.BATTERY, "电量检查", "刷新状态时，电量记录超过此时间才主动查询"),
-                Triple(WatchLinkPrefs.WatchInterval.CHARGE, "充电检查", "未充电时，状态刷新事件触发查询的最小间隔"),
-                Triple(WatchLinkPrefs.WatchInterval.UNPLUG, "拔电复查", "仅在已确认充电时定时复查，间隔越短越耗电"),
-            ).forEachIndexed { index, (item, title, help) ->
-                if (index > 0) HorizontalDivider()
-                val current = item.validSeconds(scope?.settings()?.integer(item.key) ?: item.seconds)
-                var input by rememberSaveable(current) { mutableStateOf(current.toString()) }
-                var saving by remember { mutableStateOf(false) }
-                var notice by remember { mutableStateOf("") }
-                val seconds = input.toIntOrNull()
-                BasicComponent(title = title, summary = "$help。默认 ${item.seconds} 秒。$notice")
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextField(value = input, onValueChange = { raw ->
-                        input = raw.filter { it in '0'..'9' }.take(4)
-                        notice = ""
-                    }, label = "3 ~ 3600 秒", singleLine = true, modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    TextButton("默认", { input = item.seconds.toString(); notice = "点保存生效" }, enabled = !saving)
-                    TextButton("保存", {
-                        if (seconds != null) {
-                            saving = true
-                            ModuleScope.writeWatchInterval(item, seconds) { ok ->
-                                notice = if (ok) "已保存" else "保存失败，请检查框架连接"
-                                saving = false
-                            }
-                        }
-                    }, enabled = !saving && scope?.remotePrefsSupported() == true && seconds != null && seconds in 3..3600)
+}
+
+private data class WatchAction(val label: String, val enabled: Boolean, val run: () -> Unit)
+
+internal fun watchActionColumns(widthDp: Float, fontScale: Float, count: Int): Int {
+    val minimum = 88f * fontScale.coerceAtLeast(1f)
+    return ((widthDp + 8f) / (minimum + 8f)).toInt().coerceIn(1, count)
+}
+
+@Composable
+private fun WatchActions(vararg actions: WatchAction) {
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        val columns = watchActionColumns(maxWidth.value, fontScale, actions.size)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            actions.toList().chunked(columns).forEach { group ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    group.forEach { action ->
+                        TextButton(action.label, action.run, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            enabled = action.enabled)
+                    }
                 }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.panelCardSettings(state: WatchLinkUiState, onRefresh: () -> Unit) {
+    item("tile-panel-settings") {
+        SectionTitle("磁贴面板 · 卡片显示与排序")
+        val settings = state.scope?.settings()
+        val savedScale = PanelLayout.scale(settings?.integer(PanelLayout.SCALE) ?: PanelLayout.DEFAULT_SCALE)
+        val savedLayout = settings?.string(PanelLayout.PREF)
+        var scale by remember(savedScale) { mutableStateOf(savedScale) }
+        var layout by remember(savedLayout) { mutableStateOf(PanelLayout.parse(savedLayout)) }
+        var saving by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf(false) }
+        val canEdit = !saving && state.scope?.remotePrefsSupported() == true
+        fun saveScale(next: Int) {
+            if (!canEdit) return
+            saving = true
+            ModuleScope.writePanelScale(next) { ok ->
+                saving = false
+                error = !ok
+                if (ok) {
+                    scale = next
+                    onRefresh()
+                }
+            }
+        }
+        fun saveLayout(next: List<PanelLayout>) {
+            if (!canEdit) return
+            saving = true
+            ModuleScope.writePanelLayout(next.joinToString(",") { it.encode() }) { ok ->
+                saving = false
+                error = !ok
+                if (ok) {
+                    layout = next
+                    onRefresh()
+                }
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            if (settings?.toggle(HealthSyncConfig.NATIVE_PANEL) != true) {
+                BasicComponent(title = "手表面板未开启", summary = "可先设置布局，再到「健康数据同步」开启「设备空间使用 OPPO 健康手表面板」")
+            }
+            BasicComponent(title = "健康方卡大小  $scale%", summary = "80%～120%，每档 5%。重新打开磁贴生效，实际大小受屏幕宽度限制。")
+            WatchActions(
+                WatchAction("缩小", canEdit && scale > PanelLayout.MIN_SCALE) { saveScale(scale - PanelLayout.STEP) },
+                WatchAction("默认", canEdit && scale != PanelLayout.DEFAULT_SCALE) { saveScale(PanelLayout.DEFAULT_SCALE) },
+                WatchAction("放大", canEdit && scale < PanelLayout.MAX_SCALE) { saveScale(scale + PanelLayout.STEP) },
+            )
+            if (error) Text("保存失败，请检查框架连接", Modifier.padding(16.dp), color = InterfaceColors.error)
+            layout.forEachIndexed { i, card ->
+                HorizontalDivider()
+                SwitchRow(card.title(), if (card.visible()) "已显示" else "已隐藏", card.visible(), canEdit) { show ->
+                    saveLayout(layout.toMutableList().apply {
+                        this[i] = PanelLayout(card.key(), card.title(), show)
+                    })
+                }
+                WatchActions(
+                    WatchAction("上移", canEdit && i > 0) {
+                        saveLayout(layout.toMutableList().apply { java.util.Collections.swap(this, i, i - 1) })
+                    },
+                    WatchAction("下移", canEdit && i < layout.lastIndex) {
+                        saveLayout(layout.toMutableList().apply { java.util.Collections.swap(this, i, i + 1) })
+                    },
+                )
             }
         }
     }

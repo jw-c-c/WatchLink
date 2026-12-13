@@ -4,15 +4,15 @@ import java.util.*;
 
 public record PanelLayout(String key, String title, boolean visible) {
     public static final String PREF = "watchlink_tile_cards_v1";
-    public static final String SCALE = "watchlink_tile_scale_v1";
+    public static final String SCALE = "watchlink_tile_scale_v2";
     public static final int MIN_SCALE=80, MAX_SCALE=120, DEFAULT_SCALE=100, STEP=5;
     public static int scale(int percent) {
         return percent>=MIN_SCALE && percent<=MAX_SCALE && percent%STEP==0 ? percent : DEFAULT_SCALE;
     }
-    /** 100% is three quarters of the original two-column side, before applying the COUI inset. */
+    /** 100% matches 120% in build 221, before applying the COUI inset. */
     public static int side(int width,int gap,int inset,int percent) {
         int available=Math.max(0,width-gap);
-        int requested=Math.round(available*0.375f*scale(percent)/100f);
+        int requested=Math.round(available*0.45f*scale(percent)/100f);
         return Math.max(0,Math.min(requested,available/2-inset));
     }
     private static final List<String> KEYS = List.of("steps","kcal","sleep","heart","oxygen","stress","battery");

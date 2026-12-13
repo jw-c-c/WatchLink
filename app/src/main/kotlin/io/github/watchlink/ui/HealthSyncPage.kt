@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.watchlink.healthsync.PanelLayout
 import io.github.watchlink.healthsync.HealthSyncConfig
 import io.github.watchlink.healthsync.HealthSyncControl
 import io.github.watchlink.setup.ModuleScope
@@ -232,73 +231,14 @@ private fun HealthSyncContent(
                 title = "设备空间使用 OPPO 健康手表面板",
                 summary = when {
                     !ohealthInstalled -> "未检测到 OPPO 健康"
-                    !myDevicesCardEnabled -> "卡片未启用。请到 WatchLink → 设备空间 → 开启「显示手表设备卡片」"
-                    nativePanelEnabled -> "点击控制中心或设备空间卡片时，打开 OPPO 健康手表面板（可能全屏）"
+                    !myDevicesCardEnabled -> "卡片未启用。请到 WatchLink → 设备与网络 → 开启「显示手表设备卡片」"
+                    nativePanelEnabled -> "在「设备与网络」调整磁贴卡片的大小、显示和顺序"
                     else -> "点击控制中心或设备空间卡片时，改用 OPPO 健康手表面板（可能全屏）"
                 },
                 checked = nativePanelEnabled,
                 enabled = ohealthInstalled && canEdit,
                 onCheckedChange = { saveToggle(HealthSyncConfig.NATIVE_PANEL, it) },
             )
-        }
-
-        if (nativePanelEnabled) {
-            SectionTitle("磁贴面板 · 卡片显示与排序")
-            val savedScale = PanelLayout.scale(settings?.integer(PanelLayout.SCALE) ?: PanelLayout.DEFAULT_SCALE)
-            var scale by remember(savedScale) { mutableStateOf(savedScale) }
-            fun saveScale(next: Int) {
-                if (saving || !canEdit) return
-                saving = true
-                saveNotice = null
-                ModuleScope.writePanelScale(next) { ok ->
-                    if (ok) {
-                        scale = next
-                        onRefresh()
-                    } else saveNotice = "卡片大小保存失败"
-                    saving = false
-                }
-            }
-            Card(Modifier.fillMaxWidth()) {
-                BasicComponent(title = "健康方卡大小  $scale%", summary = "每次调整 5%，重新打开磁贴生效")
-                BasicComponent(title = "80% – 120%", endActions = {
-                    TextButton("缩小", { saveScale(scale - PanelLayout.STEP) },
-                        enabled = canEdit && scale > PanelLayout.MIN_SCALE)
-                    TextButton("默认", { saveScale(PanelLayout.DEFAULT_SCALE) },
-                        enabled = canEdit && scale != PanelLayout.DEFAULT_SCALE)
-                    TextButton("放大", { saveScale(scale + PanelLayout.STEP) },
-                        enabled = canEdit && scale < PanelLayout.MAX_SCALE)
-                })
-            }
-            var layout by remember(settings) { mutableStateOf(PanelLayout.parse(settings?.string(PanelLayout.PREF))) }
-            fun saveLayout(next: List<PanelLayout>) {
-                if (saving) return
-                saving = true
-                ModuleScope.writePanelLayout(next.joinToString(",") { it.encode() }) { ok ->
-                    if (ok) {
-                        layout = next
-                        onRefresh()
-                    } else saveNotice = "卡片布局保存失败"
-                    saving = false
-                }
-            }
-            Card(Modifier.fillMaxWidth()) {
-                layout.forEachIndexed { i, card ->
-                    if (i > 0) HorizontalDivider()
-                    BasicComponent(title = card.title(), endActions = {
-                        TextButton("上移", { saveLayout(layout.toMutableList().apply {
-                            java.util.Collections.swap(this, i, i - 1)
-                        }) }, enabled = canEdit && i > 0)
-                        TextButton("下移", { saveLayout(layout.toMutableList().apply {
-                            java.util.Collections.swap(this, i, i + 1)
-                        }) }, enabled = canEdit && i < layout.lastIndex)
-                        TextButton(if (card.visible()) "已显示" else "已隐藏", {
-                            saveLayout(layout.toMutableList().apply {
-                                this[i] = PanelLayout(card.key(), card.title(), !card.visible())
-                            })
-                        }, enabled = canEdit)
-                    })
-                }
-            }
         }
 
         SectionTitle("排障工具")

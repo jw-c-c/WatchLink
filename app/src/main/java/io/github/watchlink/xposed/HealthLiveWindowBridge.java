@@ -596,11 +596,32 @@ final class HealthLiveWindowBridge {
 
     void setSummaryTransport(HealthDisconnectNotificationBridge bridge) { summaryTransport = bridge; }
 
+    // Local dispatch only. Do not broadcast the text to other apps or retry an uncertain delivery.
+    private boolean notifyPrompt(HealthDisconnectNotificationBridge transport, LiveWindowPayload card) {
+        try {
+            var info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+            if (!"15.1.4.340".equals(info.versionName)) {
+                ProbeLog.info("HEALTH_LIVE_PROMPT_UNSUPPORTED");
+                return false;
+            }
+            Intent prompt = new Intent("com.huawei.intelligent.action.NOTIFY_MSG")
+                    .putExtra("type", LiveSummaryGate.promptType(card))
+                    .putExtra("message_short", LiveSummaryGate.promptText(card));
+            boolean submitted = transport.dispatchSyntheticWatchNotification(prompt);
+            ProbeLog.info(submitted ? "HEALTH_LIVE_PROMPT_SUBMITTED" : "HEALTH_LIVE_PROMPT_FAILED");
+            return submitted;
+        } catch (Exception unavailable) {
+            ProbeLog.failure("HEALTH_LIVE_PROMPT_FAILED", unavailable);
+            return false;
+        }
+    }
+
     // Use the same local IntegratedServicesReceiver path as phone battery alerts.
     // Do not impersonate the originating app or forward actions and quick-reply handles.
     private boolean notifySummary(LiveWindowPayload card) {
         HealthDisconnectNotificationBridge transport = summaryTransport;
         if (transport == null || !installed || quietMode.getAsBoolean()) return false;
+        if (settings.livePromptEnabled()) return notifyPrompt(transport, card);
         int id = card.notificationId();
         long now = System.currentTimeMillis();
         Intent push = new Intent(ACTION_NOTIFICATION_PUSH)

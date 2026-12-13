@@ -543,16 +543,16 @@ internal object WatchLinkController {
         }
     }
 
-    fun setLiveSummaryEnabled(enabled: Boolean) {
-        val key = WatchLinkPrefs.KEY_LIVE_SUMMARY
+    fun setLiveSummaryEnabled(prompt: Boolean, enabled: Boolean) {
+        val key = if (prompt) WatchLinkPrefs.KEY_LIVE_PROMPT else WatchLinkPrefs.KEY_LIVE_SUMMARY
         if (key in ui.pendingToggles) return
         ++switchRevision
         ui = ui.copy(pendingToggles = ui.pendingToggles + (key to enabled), message = null)
-        ModuleScope.writeLiveSummary(enabled) { ok ->
+        ModuleScope.writeLiveSummary(prompt, enabled) { ok ->
             ui = ui.copy(
                 scope = ModuleScope.inspect(),
                 pendingToggles = ui.pendingToggles - key,
-                message = if (ok) null else "摘要开关保存失败，请检查 LSPosed 连接",
+                message = if (ok) null else "通知设置保存失败，请检查 LSPosed 连接",
             )
         }
     }

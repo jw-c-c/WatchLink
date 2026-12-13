@@ -260,6 +260,8 @@ final class HostSettings {
         return readBoolean(WatchLinkPrefs.KEY_WIFI_AUTO_SYNC_ENABLED);
     }
 
+    boolean livePromptEnabled() { return readBoolean(WatchLinkPrefs.KEY_LIVE_PROMPT); }
+
     boolean liveSummaryEnabled() {
         return readBoolean(WatchLinkPrefs.KEY_LIVE_SUMMARY);
     }

@@ -31,6 +31,22 @@ public final class LiveSummaryGate {
                 (LiveSemanticThrottle.immediate(e.sent, card) ? IMPORTANT_MS : MINOR_MS);
     }
 
+    public static String promptType(LiveWindowPayload card) {
+        return switch (card.businessKind()) {
+            case "FLIGHT" -> "flight";
+            case "TRAIN" -> "train";
+            default -> "warm_remind";
+        };
+    }
+
+    public static String promptText(LiveWindowPayload card) {
+        String title = card.title();
+        String detail = body(card);
+        if (detail.isBlank() || title.equals(detail)) return title;
+        if (title.isBlank() || detail.startsWith(title)) return detail;
+        return title + " · " + detail;
+    }
+
     public static String body(LiveWindowPayload card) {
         String text = card.text().isEmpty() ? card.capsuleContent() : card.text();
         return card.progress() < 0 || text.contains("%") || text.contains("％")

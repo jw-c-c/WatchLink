@@ -470,7 +470,7 @@ internal fun WatchLinkScreen(
     onCalendarEnable: (Boolean) -> Unit,
     onTimerOption: (String, Boolean) -> Unit,
     onLiveWindowEnable: (Boolean) -> Unit,
-    onLiveSummaryEnable: (Boolean) -> Unit,
+    onLiveSummaryEnable: (Boolean, Boolean) -> Unit,
     onGameFlashbackEnable: (Boolean) -> Unit,
     onGameFlashbackLeadSec: (Int) -> Unit,
     onPurificationSwitches: (List<String>, Boolean) -> Unit,
@@ -872,7 +872,7 @@ private fun CalendarReminderCard(
 private fun LazyListScope.livePage(
     state: WatchLinkUiState,
     onLiveWindowEnable: (Boolean) -> Unit,
-    onLiveSummaryEnable: (Boolean) -> Unit,
+    onLiveSummaryEnable: (Boolean, Boolean) -> Unit,
     onGameFlashbackEnable: (Boolean) -> Unit,
     onGameFlashbackLeadSec: (Int) -> Unit,
     onRequestUmsScope: () -> Unit,
@@ -902,12 +902,23 @@ private fun LazyListScope.livePage(
             HorizontalDivider()
             val key = WatchLinkPrefs.KEY_LIVE_SUMMARY
             SwitchRow(
-                "流体云摘要发到手表通知中心（实验性）",
+                "流体云发到手表通知中心（实验性）",
                 "仅基础通道。开启上方同步后，配送状态和预计时间等重要变化优先发，细微变化合并。可能含取件码，手表可能保留多条通知。",
                 state.pendingToggles[key] ?: (scope?.settings()?.toggle(key) == true),
                 scope?.remotePrefsSupported() == true && key !in state.pendingToggles,
-                onLiveSummaryEnable,
+                { onLiveSummaryEnable(false, it) },
             )
+            if (state.pendingToggles[key] ?: (scope?.settings()?.toggle(key) == true)) {
+                HorizontalDivider()
+                val promptKey = WatchLinkPrefs.KEY_LIVE_PROMPT
+                SwitchRow(
+                    "使用智慧助手·今天提醒（实验性）",
+                    "关闭时使用静默摘要。开启后使用华为运动健康 15.1.4.340 的航班、火车或温馨提醒，可能震动，宿主日志可能记录正文。不显示时请切回摘要。",
+                    state.pendingToggles[promptKey] ?: (scope?.settings()?.toggle(promptKey) == true),
+                    scope?.remotePrefsSupported() == true && promptKey !in state.pendingToggles && key !in state.pendingToggles,
+                    { onLiveSummaryEnable(true, it) },
+                )
+            }
             ExpandableSection(visible = needsUmsScope) {
                 HorizontalDivider()
                 if (scope?.requestPending() == true) {
@@ -2542,7 +2553,7 @@ private fun liveResultSimple(result: String?, source: String?): String {
         else -> ""
     }
     val msg = when (result) {
-        "SUMMARY_SENT" -> "已提交通知摘要（未确认手表展示）"
+        "SUMMARY_SENT" -> "已提交通知提醒（未确认手表展示）"
         "OPENED" -> "已提交实况窗"
         "SUBMITTED" -> "已提交实况窗状态（未确认手表展示）"
         "PENDING_RETRY" -> "实况窗状态待重试或重连恢复"
@@ -2571,8 +2582,8 @@ private fun liveDiagnosticsText(health: HealthHostControl.Reply?): String {
 
 private fun liveTestStateSummary(state: String, mode: String): String = when (state) {
     "IDLE" -> "发送模拟配送实况窗（35% 弹窗 → 6 秒静默更新至 80% → 14 秒关闭）。"
-    "SUMMARY_WAIT" -> "已提交 35% 摘要，6 秒后更新到 80%。"
-    "SUMMARY_SENT" -> "已提交两次静默摘要，请查看手表通知中心是否更新为 80%。"
+    "SUMMARY_WAIT" -> "已提交 35% 提醒，6 秒后更新到 80%。"
+    "SUMMARY_SENT" -> "已提交两次提醒，请查看手表通知中心是否更新为 80%。"
     "OPENED" -> "已提交 35% 模拟实况窗（${dispatchModeText(mode)}），6 秒后更新…"
     "UPDATED" -> "已提交 80% 静默更新，即将自动关闭…"
     "CLOSED" -> "已提交测试实况窗关闭请求（${dispatchModeText(mode)}）。"
@@ -2846,7 +2857,7 @@ private fun remotePrefsDetail(state: WatchLinkUiState): String {
 }
 
 private fun dispatchModeText(mode: String?): String = when (mode) {
-    "SUMMARY" -> "通知中心摘要"
+    "SUMMARY" -> "通知中心提醒"
     "START_SERVICE" -> "原生服务自启"
     "DIRECT_SDK" -> "SDK 直发回退"
     "SUBMITTED" -> "已提交原生入口"

@@ -11,6 +11,16 @@ public class LiveSummaryGateTest {
                 .withBusinessKind("DELIVERY");
     }
 
+    @Test public void promptUsesParsedSceneAndPreservesProgress() {
+        var c = card("order", "配送中", 35);
+        assertEquals("flight", LiveSummaryGate.promptType(c.withBusinessKind("FLIGHT")));
+        assertEquals("train", LiveSummaryGate.promptType(c.withBusinessKind("TRAIN")));
+        assertEquals("warm_remind", LiveSummaryGate.promptType(c));
+        assertEquals("warm_remind", LiveSummaryGate.promptType(card("other", "航班 火车", 80)));
+        assertEquals("外卖 · 配送中 · 35%", LiveSummaryGate.promptText(c));
+        assertEquals("外卖 80%", LiveSummaryGate.promptText(card("p", "外卖 80%", 80)));
+    }
+
     @Test public void firstFramesAreIndependentAndRetriesAreSuppressed() {
         var first = card("first", "预计10分钟", 10);
         gate.offer(first, 0);

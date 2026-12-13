@@ -27,4 +27,24 @@ public class InlinePanelTest {
         assertEquals(1,hits.get("PanelFunctionCard").size());
         assertTrue(binders.containsAll(hits.get("PanelFunctionCard")));
     }
+    @Test public void nativeSettingsRowMatchesActualApk() throws Exception {
+        String path=System.getenv("WATCHLINK_PANEL_APK");
+        Assume.assumeNotNull(path);
+        String type="L"+TileDashboard.ROW.replace('.','/')+";";
+        boolean constructor=false,jump=false;
+        try (var zip=new ZipFile(path);var in=new BufferedInputStream(zip.getInputStream(zip.getEntry("classes13.dex")))) {
+            for (var c:DexBackedDexFile.fromInputStream(null,in).getClasses()) if (type.equals(c.getType())) {
+                assertEquals("Landroid/widget/FrameLayout;",c.getSuperclass());
+                for (var m:c.getMethods()) {
+                    if (!m.getReturnType().equals("V") || (m.getAccessFlags()&1)==0) continue;
+                    if (m.getName().equals("<init>") && m.getParameterTypes().equals(List.of(
+                        "Landroid/content/Context;","Ljava/lang/String;","Ljava/lang/String;","Z"))) constructor=true;
+                    if (m.getName().equals("e") && (m.getAccessFlags()&8)!=0 &&
+                            m.getParameterTypes().equals(List.of(type))) jump=true;
+                }
+            }
+        }
+        assertTrue(constructor);
+        assertTrue(jump);
+    }
 }

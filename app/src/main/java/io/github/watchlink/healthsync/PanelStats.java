@@ -11,34 +11,56 @@ import java.util.*;
 public final class PanelStats {
     @FunctionalInterface interface Query { long[] first(String kind,String sql,String... args) throws Exception; }
     @FunctionalInterface public interface Service { long[] latest(String kind,String uid,long now) throws Exception; }
-    public static Map<String,String> load(Context app,ClassLoader loader,SharedPreferences prefs,Service service) {
-        if (!HealthSyncConfig.option(prefs,HealthSyncConfig.ENABLED,false)) return Map.of();
+    @FunctionalInterface public interface Account { String current() throws Exception; }
+
+    static Set<String> visible(SharedPreferences prefs) {
+        Set<String> keys=new HashSet<>();
+        for (var card:PanelLayout.parse(prefs.getString(PanelLayout.PREF,"")))
+            if (card.visible() && !card.key().equals("battery")) keys.add(card.key());
+        return keys;
+    }
+    static boolean allowed(SharedPreferences prefs,String grant) {
+        return !grant.isBlank() && HealthSyncConfig.option(prefs,HealthSyncConfig.ENABLED,false)
+                && HealthSyncConfig.option(prefs,HealthSyncConfig.NATIVE_PANEL,false)
+                && grant.equals(prefs.getString(HealthSyncConfig.GRANT,""));
+    }
+    static void fillMissing(Map<String,String> values,Map<String,String> more,Set<String> keys) {
+        for (String key:keys) {
+            if (values.containsKey(key) || !more.containsKey(key)) continue;
+            values.put(key,more.get(key));
+            if (more.containsKey(key+"Time")) values.put(key+"Time",more.get(key+"Time"));
+        }
+    }
+    public static Map<String,String> load(Context app,SharedPreferences prefs,Account ui,Service service) {
+        String stage="grant";
         try {
-            String account=OHealthWriter.currentAccount(loader);
             String grant=prefs.getString(HealthSyncConfig.GRANT,"");
-            if (grant.isBlank()) return Map.of();
+            if (!allowed(prefs,grant)) return Map.of("status","请检查健康同步授权");
+            Set<String> keys=visible(prefs);
+            if (keys.isEmpty()) return Map.of();
+            stage="ui_account";
+            String account=ui.current();
             long now=System.currentTimeMillis();
-            Set<String> keys=new HashSet<>();
-            for (var card:PanelLayout.parse(prefs.getString(PanelLayout.PREF,"")))
-                if (card.visible()) keys.add(card.key());
-            var result=read((kind,sql,args)->{
+            stage="service";
+            var result=read((kind,sql,args)->service.latest(kind,account,now),
+                    account,keys,now,ZoneId.systemDefault());
+            if (!result.keySet().containsAll(keys) && allowed(prefs,grant)) {
+                stage="daemon";
                 try {
-                    long[] row=service.latest(kind,account,now);
-                    if (row!=null) return row;
-                } catch (Exception missing) { ProbeLog.info("PANEL_OPPO_API_FALLBACK kind="+kind); }
-                try (var c=HostDatabase.ohealth(loader,app).query(sql,args)) {
-                    if (!c.moveToFirst()) return null;
-                    return new long[]{c.isNull(0)?-1:c.getLong(0),c.isNull(1)?-1:c.getLong(1)};
+                    var more=PanelReadWire.request(app,account,grant);
+                    fillMissing(result,more,keys);
+                } catch (Exception e) {
+                    ProbeLog.info("PANEL_DAEMON_FAILED error="+e.getClass().getSimpleName());
+                    result.put("status","未读到记录，请打开 OPPO 健康后重试");
                 }
-            }, account,keys,now,ZoneId.systemDefault());
-            if (!account.equals(OHealthWriter.currentAccount(loader)) ||
-                    !grant.equals(prefs.getString(HealthSyncConfig.GRANT,"")) ||
-                    !HealthSyncConfig.option(prefs,HealthSyncConfig.ENABLED,false)) return Map.of();
-            ProbeLog.info("PANEL_OPPO_READ_OK");
+            }
+            stage="recheck";
+            if (!account.equals(ui.current()) || !allowed(prefs,grant)) return Map.of("status","账号或授权已变化");
+            ProbeLog.info("PANEL_OPPO_READ_COMPLETE");
             return result;
         } catch (Exception | LinkageError e) {
-            ProbeLog.info("PANEL_OPPO_READ_FAILED error="+e.getClass().getSimpleName());
-            return Map.of();
+            ProbeLog.info("PANEL_OPPO_READ_FAILED stage="+stage+" error="+e.getClass().getSimpleName());
+            return Map.of("status",stage.equals("ui_account")?"请先打开 OPPO 健康并确认登录":"读取失败，请查看诊断");
         }
     }
     private static long[] row(Query db,String kind,String sql,String... args) {

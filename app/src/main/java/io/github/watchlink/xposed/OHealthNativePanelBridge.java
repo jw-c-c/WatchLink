@@ -55,6 +55,7 @@ final class OHealthNativePanelBridge implements AutoCloseable {
         }
     };
     private NativeFactory beanFactory, batteryFactory;
+    private Constructor<? extends View> rowFactory;
     private Class<?> panelClass, watchFaceClass, adapterClass;
     private Method notifyBeans, adapterNotify;
     private Field title, type, connect, titleRes, sku, icon, load3d, beanTitle, summary, action,
@@ -93,7 +94,7 @@ final class OHealthNativePanelBridge implements AutoCloseable {
         String watchName, imagePath = "";
         WeakReference<android.widget.LinearLayout> host=new WeakReference<>(null);
         Bundle data;
-        Map<String,String> metrics = Map.of();
+        Map<String,String> metrics = Map.of("status","正在读取…");
         boolean loaded, connected, charging, created, requested;
         volatile boolean cancelled;
         int battery = -1;
@@ -242,6 +243,8 @@ final class OHealthNativePanelBridge implements AutoCloseable {
 
     // The function row is rebound by the native list. Keep its two frames and divider intact.
     private void installInlineCards(Class<?> card) throws Exception {
+        rowFactory=load(TileDashboard.ROW).asSubclass(View.class)
+                .getConstructor(Context.class,String.class,String.class,boolean.class);
         String pkg="com.heytap.sporthealth.blib.adapter.";
         Class<?> holder=load(pkg+"holder.JViewHolder");
         Method bind=card.getDeclaredMethod("onBindViewHolder",holder,int.class,List.class,load(pkg+"face.OnViewClickListener"));
@@ -276,7 +279,7 @@ final class OHealthNativePanelBridge implements AutoCloseable {
         if (!s.loaded) return;
         TileDashboard.remove(root);
         new TileDashboard(a,root,s.data,s.metrics,settings.getString(PanelLayout.PREF,""),
-                HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false));
+                HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false),rowFactory);
     }
 
     private PanelSession prepare(Activity a, Intent intent) {
@@ -326,7 +329,7 @@ final class OHealthNativePanelBridge implements AutoCloseable {
                     ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_REFRESHED image=" + !s.imagePath.isEmpty());
                 });
                 if (statusOnly) return;
-                var metrics=PanelStats.load(app,loader,settings,owner::panelRow);
+                var metrics=PanelStats.load(app,settings,owner::account,owner::panelRow);
                 main.post(()->{
                     Activity current=ref.get();
                     if (!valid(current,s)) return;

@@ -103,6 +103,9 @@ final class OHealthUiBridge implements AutoCloseable {
             var info=app.getApplicationInfo(); List<String> sources=new ArrayList<>(); sources.add(info.sourceDir);
             if(info.splitSourceDirs!=null) sources.addAll(List.of(info.splitSourceDirs));
             var symbols=OHealthSymbolResolver.resolve(new ApkSymbolCache(app,"ohealth_ui"),sources.toArray(String[]::new));
+            String[] accountSymbol=symbols.get("UiAccount").split("#");
+            accountGetter=Class.forName(accountSymbol[0],false,loader).getDeclaredMethod(accountSymbol[1]);
+            accountGetter.setAccessible(true);
             try { nativePanel.install(symbols); }
             catch (Throwable e) { nativePanel.unavailable(); ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_UNAVAILABLE error="+e.getClass().getSimpleName()); }
             String gps=symbols.get("SportGpsRead");if(gps!=null){String[] target=gps.split("#");
@@ -114,8 +117,6 @@ final class OHealthUiBridge implements AutoCloseable {
                     Object[] args=chain.getArgs().toArray();args[1]=2;args[2]="Phone";return chain.proceed(args);
                 }));
             }
-            String[] accountSymbol=symbols.get("UiAccount").split("#");
-            accountGetter=Class.forName(accountSymbol[0],false,loader).getDeclaredMethod(accountSymbol[1]);
             napCards=new OHealthNapBridge(module,loader,app,settings,this);
             try {napCards.install(sources.toArray(String[]::new),accountGetter);}
             catch(Exception e){napCards.close();ProbeLog.info("HEALTH_SYNC_NAP_UI_UNAVAILABLE error="+e.getClass().getSimpleName());}

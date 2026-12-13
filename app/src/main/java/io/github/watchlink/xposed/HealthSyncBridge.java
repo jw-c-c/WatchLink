@@ -13,6 +13,7 @@ import io.github.libxposed.api.XposedModule;
 import io.github.watchlink.BuildConfig;
 import io.github.watchlink.alarm.probe.ProbeLog;
 import io.github.watchlink.healthsync.HealthSyncConfig;
+import io.github.watchlink.healthsync.PanelReadWire;
 import io.github.watchlink.healthsync.HealthSyncSession;
 import io.github.watchlink.healthsync.HealthSyncControl;
 import io.github.watchlink.healthsync.HostDatabase;
@@ -93,6 +94,12 @@ final class HealthSyncBridge implements AutoCloseable {
         receiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 if (closed) return;
+                if (!huawei && PanelReadWire.ACTION.equals(intent.getAction())) {
+                    if (getSentFromUid()==android.os.Process.myUid() &&
+                            trustedPackage(getSentFromUid(),getSentFromPackage(),HealthSyncConfig.OHEALTH))
+                        worker.execute(()->{ if(!closed) PanelReadWire.reply(app,loader,settings,intent); });
+                    return;
+                }
                 if (!huawei && FOREGROUND.equals(intent.getAction())) {
                     if (trustedPackage(getSentFromUid(), getSentFromPackage(), HealthSyncConfig.OHEALTH)) worker.execute(() -> runAuto(false));
                     return;
@@ -153,7 +160,7 @@ final class HealthSyncBridge implements AutoCloseable {
         };
         IntentFilter filter=new IntentFilter(HealthSyncControl.ACTION);
         if(huawei){filter.addAction(HealthSyncTransport.PULL);filter.addAction(HealthSyncSession.OPEN);}
-        if (!huawei) filter.addAction(FOREGROUND);
+        if (!huawei) { filter.addAction(FOREGROUND); filter.addAction(PanelReadWire.ACTION); }
         app.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
         if (!huawei && settings != null) {
             settings.registerOnSharedPreferenceChangeListener(changes);

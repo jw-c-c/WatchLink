@@ -45,4 +45,17 @@ public class PanelStatsTest {
         assertEquals("battery",cards.get(0).encode());
         assertEquals("-steps",cards.get(1).encode());
     }
+    @Test public void fallbackOnlyFillsMissingVisibleValuesAndKeepsSampleTimeTogether() {
+        var ui=new HashMap<>(Map.of("heart","a","heartTime","t1"));
+        PanelStats.fillMissing(ui,Map.of("heart","b","heartTime","t2","steps","c","oxygen","d","oxygenTime","t3"),
+                Set.of("heart","oxygen"));
+        assertEquals(Map.of("heart","a","heartTime","t1","oxygen","d","oxygenTime","t3"),ui);
+    }
+    @Test public void daemonProofIsBoundToRequestGrantAndAccount() throws Exception {
+        String proof=PanelReadWire.proof("n","g","a");
+        assertEquals(proof,PanelReadWire.proof("n","g","a"));
+        assertNotEquals(proof,PanelReadWire.proof("n2","g","a"));
+        assertNotEquals(proof,PanelReadWire.proof("n","g2","a"));
+        assertNotEquals(proof,PanelReadWire.proof("n","g","a2"));
+    }
 }

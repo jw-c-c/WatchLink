@@ -377,10 +377,17 @@ final class HealthAlarmBridge extends BroadcastReceiver {
                 return null;
             }, (chain, token, result) -> {});
             installer.observeAround("health.voice.state", state, chain -> {
-                if (Integer.valueOf(1).equals(chain.getArg(0))) {
-                    ProbeLog.info(engine.get(chain.getThisObject()) == null
-                            ? "HEALTH_VOICE_ENGINE_MISSING" : "HEALTH_VOICE_ENGINE_PRESENT");
-                } else ProbeLog.info("HEALTH_VOICE_OTHER_STATE");
+                // kgf.e(int) dispatches several independent commands, including a language query.
+                int action = (Integer) chain.getArg(0);
+                ProbeLog.info(switch (action) {
+                    case 1 -> engine.get(chain.getThisObject()) == null
+                            ? "HEALTH_VOICE_ENGINE_MISSING" : "HEALTH_VOICE_ENGINE_PRESENT";
+                    case 2 -> "HEALTH_VOICE_KIT_STOP";
+                    case 3 -> "HEALTH_VOICE_ML_INIT";
+                    case 4 -> "HEALTH_VOICE_ML_STOP";
+                    case 5 -> "HEALTH_VOICE_LANG_QUERY";
+                    default -> "HEALTH_VOICE_OTHER_STATE";
+                });
                 return null;
             }, (chain, token, result) -> {});
             ProbeLog.info("HEALTH_VOICE_READY");

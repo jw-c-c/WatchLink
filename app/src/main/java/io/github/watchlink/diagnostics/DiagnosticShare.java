@@ -37,7 +37,6 @@ import java.util.zip.ZipOutputStream;
 /** User-initiated, read-only collection from WatchLink, Clock, and Health (:PhoneService) journals. */
 public final class DiagnosticShare {
     private static final String OWNER = BuildConfig.APPLICATION_ID;
-    private static final String QQ = "com.tencent.mobileqq";
     private static final String REQUEST = OWNER + ".diagnostics.READ_V1";
     private static final String REPLY = OWNER + ".diagnostics.REPORT_V1";
     private static Runnable hostCleanup;
@@ -267,10 +266,7 @@ public final class DiagnosticShare {
         Intent send = new Intent(Intent.ACTION_SEND).setType("application/zip")
                 .putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        send.setClipData(ClipData.newRawUri("WatchLink 闹钟诊断", uri));
-        Intent qq = new Intent(send).setPackage(QQ);
-        if (qq.resolveActivity(app.getPackageManager()) != null)
-            return Intent.createChooser(qq, "分享诊断日志到 QQ");
+        send.setClipData(ClipData.newRawUri("WatchLink 诊断日志", uri));
         return Intent.createChooser(send, "分享 WatchLink 诊断日志");
     }
 

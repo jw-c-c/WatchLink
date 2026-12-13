@@ -11,6 +11,16 @@ import static org.junit.Assert.*;
 public final class DiagnosticShareTest {
     @Rule public final TemporaryFolder cache = new TemporaryFolder();
 
+    @Test public void nextExportPrunesExpiredArchivesButKeepsRecentShares() throws Exception {
+        File expired = DiagnosticShare.write(cache.getRoot(), "expired");
+        File recent = DiagnosticShare.write(cache.getRoot(), "recent");
+        assertTrue(expired.setLastModified(System.currentTimeMillis() - java.util.concurrent.TimeUnit.HOURS.toMillis(25)));
+        File latest = DiagnosticShare.write(cache.getRoot(), "latest");
+        assertFalse(expired.exists());
+        assertTrue(recent.exists());
+        assertTrue(latest.exists());
+    }
+
     @Test public void zipContainsOneReadableSanitizedReportWithAllSources() throws Exception {
         StringBuilder report = new StringBuilder();
         DiagnosticShare.section(report, "WatchLink", "0.50.0", "1700000000000 OWNER_STARTED", "");

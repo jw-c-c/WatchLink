@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.Application;
 import android.os.Bundle;
+import android.content.SharedPreferences;
+import io.github.watchlink.setup.HealthPurificationConfig;
 import android.os.Handler;
 import android.os.Looper;
 import io.github.watchlink.alarm.probe.ProbeLog;
@@ -18,6 +20,7 @@ import java.util.Set;
 final class HostImageMemoryRelease implements Application.ActivityLifecycleCallbacks, AutoCloseable {
     private static final long IDLE_MILLIS = 60_000;
     private final Application app;
+    private final SharedPreferences settings;
     private final Field instance;
     private final Method clearMemory;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -25,13 +28,14 @@ final class HostImageMemoryRelease implements Application.ActivityLifecycleCallb
     private final Runnable release = this::releaseIfIdle;
     private volatile boolean closed;
 
-    private HostImageMemoryRelease(Application app, Field instance, Method clearMemory) {
+    private HostImageMemoryRelease(Application app, Field instance, Method clearMemory, SharedPreferences settings) {
         this.app = app;
+        this.settings = settings;
         this.instance = instance;
         this.clearMemory = clearMemory;
     }
 
-    static HostImageMemoryRelease attach(Application app, ClassLoader loader) {
+    static HostImageMemoryRelease resolve(Application app, ClassLoader loader, SharedPreferences settings) {
         String pkg = app.getPackageName();
         if (!pkg.equals(Application.getProcessName())) return null;
         try {
@@ -52,20 +56,38 @@ final class HostImageMemoryRelease implements Application.ActivityLifecycleCallb
                     || Modifier.isStatic(clear.getModifiers()) || clear.getReturnType() != void.class)
                 throw new NoSuchMethodException("Glide memory contract");
             field.setAccessible(true);
-            var callback = new HostImageMemoryRelease(app, field, clear);
-            app.registerActivityLifecycleCallbacks(callback);
-            return callback;
+            return new HostImageMemoryRelease(app, field, clear, settings);
         } catch (Exception | LinkageError error) {
             ProbeLog.info("HOST_IMAGE_MEMORY_UNAVAILABLE type=" + error.getClass().getSimpleName());
             return null;
         }
     }
 
+    static HostImageMemoryRelease attachOHealth(Application app, ClassLoader loader, SharedPreferences settings) {
+        if (settings == null || !"com.heytap.health".equals(app.getPackageName())) return null;
+        var release = resolve(app, loader, settings);
+        if (release != null) app.registerActivityLifecycleCallbacks(release);
+        return release;
+    }
+
+    private boolean enabled() {
+        try {
+            return settings != null && settings.getBoolean(HealthPurificationConfig.OHEALTH_RELEASE_IMAGES, false);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
     private void releaseIfIdle() {
-        if (closed || !visible.isEmpty()) return;
+        if (closed || !enabled() || !visible.isEmpty()) return;
         var state = new ActivityManager.RunningAppProcessInfo();
         ActivityManager.getMyMemoryState(state);
         if (state.importance < ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE) return;
+        clearCaches();
+    }
+
+    // Huawei calls this only after the existing idle eligibility checks, on the main thread.
+    void clearCaches() {
         try {
             // Read the singleton directly. Calling Glide.get(context) can initialize it.
             Object glide = instance.get(null);
@@ -85,7 +107,7 @@ final class HostImageMemoryRelease implements Application.ActivityLifecycleCallb
     @Override public void onActivityResumed(Activity activity) { onActivityStarted(activity); }
     @Override public void onActivityStopped(Activity activity) {
         visible.remove(activity);
-        if (closed || !visible.isEmpty()) return;
+        if (closed || !enabled() || !visible.isEmpty()) return;
         main.removeCallbacks(release);
         main.postDelayed(release, IDLE_MILLIS);
     }

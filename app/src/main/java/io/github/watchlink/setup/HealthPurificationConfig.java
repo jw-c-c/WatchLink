@@ -10,6 +10,7 @@ public record HealthPurificationConfig(boolean releaseMain, boolean disableMonit
         boolean releaseOnTaskRemoved, int cloudHours, int tokenHours) {
     public static final String LEGACY_VERSION = "15.1.4.340";
     public static final String VERIFIED_HEALTH_VERSION = "17.0.10.330";
+    public static final String OHEALTH_RELEASE_IMAGES = "ohealth_release_images";
     public static final String RELEASE_MAIN = "health_release_main";
     public static final String DISABLE_MONITORS = "health_disable_monitors";
     public static final String DISABLE_TELEMETRY = "health_disable_telemetry";

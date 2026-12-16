@@ -34,6 +34,8 @@ final class HealthMainProcessRelease implements AutoCloseable {
     private boolean widgetLifecycleReady;
     private boolean widgetComponentsVerified;
     private Application registered;
+    private HostImageMemoryRelease imageMemory;
+    private boolean imageMemoryResolved;
     private final Application.ActivityLifecycleCallbacks lifecycle = new Application.ActivityLifecycleCallbacks() {
         @Override public void onActivityCreated(Activity a, Bundle b) { }
         @Override public void onActivityStarted(Activity a) { }
@@ -203,6 +205,13 @@ final class HealthMainProcessRelease implements AutoCloseable {
             // after its native no-activity/recent-use guard passes and AMS already considers us cached.
             int level = hasActivityOrRecentlyClosed ? ComponentCallbacks2.TRIM_MEMORY_MODERATE
                     : ComponentCallbacks2.TRIM_MEMORY_COMPLETE;
+            if (host.legacy15 && level == ComponentCallbacks2.TRIM_MEMORY_MODERATE) {
+                if (!imageMemoryResolved) {
+                    imageMemory = HostImageMemoryRelease.resolve(host.application, host.loader, null);
+                    imageMemoryResolved = true;
+                }
+                if (imageMemory != null) imageMemory.clearCaches();
+            }
             host.event("IDLE_TRIM_REQUESTED level=" + level);
             host.application.onTrimMemory(level);
         });

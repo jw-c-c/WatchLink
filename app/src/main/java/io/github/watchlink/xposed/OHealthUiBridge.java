@@ -84,7 +84,7 @@ final class OHealthUiBridge implements AutoCloseable {
     private boolean feature(String key){return !closed&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false)&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,key,false);}
     synchronized void installEarly() {
         if (closed || nativePanel != null) return;
-        if (app instanceof Application host) imageMemory = HostImageMemoryRelease.attach(host, loader);
+        if (app instanceof Application host) imageMemory = HostImageMemoryRelease.attachOHealth(host, loader, settings);
         nativePanel = new OHealthNativePanelBridge(module,loader,app,settings,this);
         try { nativePanel.installEarly(); }
         catch (Throwable e) { nativePanel.unavailable(); ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_UNAVAILABLE error="+e.getClass().getSimpleName()); }

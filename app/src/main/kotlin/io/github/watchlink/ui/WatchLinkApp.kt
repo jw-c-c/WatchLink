@@ -3162,7 +3162,7 @@ private fun LazyListScope.purificationPage(
         Card(Modifier.fillMaxWidth()) {
             SwitchRow(
                 title = "释放闲置主进程",
-                summary = "后台空闲时自动释放主进程，保留进行中的运动与活跃服务",
+                summary = "后台空闲时按原有条件释放内存，15.1.4.340 的常规清理同时释放图片缓存",
                 checked = config.releaseMain(),
                 enabled = canSave,
                 onCheckedChange = { onSwitches(listOf(HealthPurificationConfig.RELEASE_MAIN), it) },
@@ -3174,6 +3174,30 @@ private fun LazyListScope.purificationPage(
                 checked = config.releaseOnTaskRemoved(),
                 enabled = canSave,
                 onCheckedChange = { onSwitches(listOf(HealthPurificationConfig.RELEASE_ON_TASK_REMOVED), it) },
+            )
+        }
+    }
+
+    item("purification-oppo-images") {
+        val saved = state.scope?.settings()?.toggle(HealthPurificationConfig.OHEALTH_RELEASE_IMAGES) == true
+        var checked by remember(saved) { mutableStateOf(saved) }
+        var saving by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+        Card(Modifier.fillMaxWidth()) {
+            SwitchRow(
+                title = "释放 OPPO 健康后台图片缓存",
+                summary = if (failed) "保存失败，请检查 LSPosed 框架连接"
+                    else "离开前台约一分钟后清理主进程的图片内存缓存。默认关闭，独立于华为净化选项。",
+                checked = checked,
+                enabled = canSave && !saving,
+                onCheckedChange = { next ->
+                    saving = true
+                    ModuleScope.writeOHealthImageRelease(next) { ok ->
+                        saving = false
+                        failed = !ok
+                        if (ok) checked = next
+                    }
+                },
             )
         }
     }

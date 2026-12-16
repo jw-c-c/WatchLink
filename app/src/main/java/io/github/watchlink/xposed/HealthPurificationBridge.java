@@ -55,7 +55,6 @@ final class HealthPurificationBridge implements AutoCloseable {
     volatile HealthPurificationConfig config;
     private HealthPurificationScheduling scheduling;
     private HealthMainProcessRelease release;
-    private HostImageMemoryRelease imageMemory;
     private HealthPlanIdleRelease plans;
     private HealthPlanPauseBridge planPause;
     private HealthBackgroundCoordinator background;
@@ -176,7 +175,6 @@ final class HealthPurificationBridge implements AutoCloseable {
         if (closed || ready) return;
         prepare(app);
         application = app;
-        if (isMain && compatible && legacy15) imageMemory = HostImageMemoryRelease.attach(app, loader);
         ready = true;
         if (background != null && compatible) background.attach();
         execute(() -> {
@@ -426,7 +424,6 @@ final class HealthPurificationBridge implements AutoCloseable {
         if (closed) return;
         closed = true;
         if (remote != null) try { remote.unregisterOnSharedPreferenceChangeListener(listener); } catch (RuntimeException ignored) {}
-        if (imageMemory != null) imageMemory.close();
         if (release != null) release.close();
         if (plans != null) plans.close();
         if (planPause != null) planPause.close();

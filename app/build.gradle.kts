@@ -20,8 +20,8 @@ android {
         minSdk = 34
         ndk { abiFilters += "arm64-v8a" }
         targetSdk = 37
-        versionCode = 223
-        versionName = "0.82.2-coloros15.20"
+        versionCode = 224
+        versionName = "0.82.2-coloros15.21"
         buildConfigField("int", "XPOSED_MIN_API", xposedMetadata.getProperty("minApiVersion"))
         buildConfigField("int", "XPOSED_TARGET_API", xposedMetadata.getProperty("targetApiVersion"))
     }

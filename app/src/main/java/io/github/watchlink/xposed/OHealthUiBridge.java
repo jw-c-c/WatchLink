@@ -40,6 +40,7 @@ final class OHealthUiBridge implements AutoCloseable {
     record WristSnapshot(String account,List<WristPoint> points,List<WristPoint> body) {}
     private volatile boolean closed;
     private OHealthNativePanelBridge nativePanel;
+    private HostImageMemoryRelease imageMemory;
     private OHealthWristPage wristPage;
     private OHealthEcgBridge ecgPage;
     private OHealthMetricCards metricCards;
@@ -83,6 +84,7 @@ final class OHealthUiBridge implements AutoCloseable {
     private boolean feature(String key){return !closed&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,HealthSyncConfig.ENABLED,false)&&io.github.watchlink.healthsync.HealthSyncConfig.option(settings,key,false);}
     synchronized void installEarly() {
         if (closed || nativePanel != null) return;
+        if (app instanceof Application host) imageMemory = HostImageMemoryRelease.attach(host, loader);
         nativePanel = new OHealthNativePanelBridge(module,loader,app,settings,this);
         try { nativePanel.installEarly(); }
         catch (Throwable e) { nativePanel.unavailable(); ProbeLog.info("HEALTH_SYNC_NATIVE_PANEL_UNAVAILABLE error="+e.getClass().getSimpleName()); }
@@ -467,6 +469,7 @@ final class OHealthUiBridge implements AutoCloseable {
     private static String time(long time) { return DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())); }
     @Override public void close() {
         closed=true;
+        if (imageMemory != null) imageMemory.close();
         if(startupGuard!=null)startupGuard.close();
         if(napCards!=null)napCards.close();
         if (app instanceof Application host) host.unregisterActivityLifecycleCallbacks(foreground);
